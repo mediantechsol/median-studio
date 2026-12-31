@@ -412,6 +412,48 @@ function SheetTab({
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<DirectorSheet | null>(sheet);
+  const [dirty, setDirty] = useState(false);
+  const [sfxFiles, setSfxFiles] = useState<string[]>([]);
+  const [elements, setElements] = useState<string[]>([]);
+
+  useEffect(() => setDraft(sheet), [sheet]);
+
+  useEffect(() => {
+    api
+      .getPack(project.packId)
+      .then((pack) => setSfxFiles(pack.assets.sfx.map((file) => file.split("/").pop() ?? file)))
+      .catch(() => setSfxFiles([]));
+  }, [project.packId]);
+
+  useEffect(() => {
+    void import("../render/elements.js").then((module) => setElements([...module.ELEMENTS]));
+  }, []);
+
+  const update = (index: number, patch: Partial<DirectorSheet["scenes"][number]>): void => {
+    setDraft((current) => {
+      if (!current) return current;
+      const scenes = current.scenes.map((scene, position) => (position === index ? { ...scene, ...patch } : scene));
+      return { ...current, scenes };
+    });
+    setDirty(true);
+  };
+
+  const save = async (): Promise<void> => {
+    if (!draft) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.putSheet(project.id, { ...draft, version: draft.version + 1 });
+      setDraft(result.sheet);
+      setDirty(false);
+      onSaved(result.sheet, result.issues);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const generate = async (): Promise<void> => {
     setBusy(true);
@@ -420,7 +462,8 @@ function SheetTab({
       const result = await api.generateSheet(project.id);
       onSaved(result.sheet, result.issues);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setError(message.includes("مفتاح") ? "ما في مفتاح نموذج. أضفه من الإعدادات ← النماذج." : message);
     } finally {
       setBusy(false);
     }
@@ -430,7 +473,7 @@ function SheetTab({
     setBusy(true);
     try {
       const now = new Date().toISOString();
-      const draft: DirectorSheet = {
+      const empty: DirectorSheet = {
         version: 1,
         createdAt: now,
         updatedAt: now,
@@ -444,22 +487,22 @@ function SheetTab({
           onScreenText: ["نص المشهد"],
           idea: { object: "كائن القصة", action: "الفعل", result: "النتيجة المرئية" },
           storyObject: "كائن القصة",
-          elements: [{ name: "cardEnter", family: "graphic" }],
+          elements: [{ name: "card", family: "graphic" as const }],
           accentColor: "#3CA9FF",
           words: [],
           silentGaps: [],
           sfx: [],
-          transition: { out: "cut", durationSec: 0 },
+          transition: { out: "cut" as const, durationSec: 0 },
         })),
       };
-      const saved = await api.putSheet(project.id, draft);
+      const saved = await api.putSheet(project.id, empty);
       onSaved(saved.sheet, saved.issues);
     } finally {
       setBusy(false);
     }
   };
 
-  if (!sheet) {
+  if (!draft) {
     return (
       <EmptyState
         icon="file"
@@ -486,50 +529,148 @@ function SheetTab({
         <CardHead
           title={t("sheet.scenes")}
           action={
-            <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center" }}>
-              <Chip tone="brand">{t("sheet.version", { n: sheet.version })}</Chip>
+            <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center", flexWrap: "wrap" }}>
+              <Chip tone="brand">{t("sheet.version", { n: draft.version })}</Chip>
               <Button variant="secondary" size="sm" icon="spark" onClick={() => void generate()} disabled={busy}>
                 أعد البناء من الصوت
+              </Button>
+              <Button variant="primary" size="sm" icon="check" onClick={() => void save()} disabled={busy || !dirty}>
+                حفظ التعديلات
               </Button>
             </div>
           }
         />
         <div>
-          {sheet.scenes.map((scene) => (
-            <div className="scene" key={scene.id}>
+          {draft.scenes.map((scene, index) => (
+            <div className="scene" key={scene.id} style={{ gridTemplateColumns: "74px minmax(0,1fr)" }}>
               <div>
                 <div className="scene-id">{scene.id}</div>
                 <div className="scene-time">
                   {scene.startSec.toFixed(2)}–{scene.endSec.toFixed(2)}
                 </div>
               </div>
-              <div>
-                <div className="scene-text">{scene.onScreenText.join(" ")}</div>
-                <div className="scene-idea">
-                  {scene.idea.object} · {scene.idea.action} · {scene.idea.result}
+              <div style={{ display: "flex", flexDirection: "column", gap: "var(--s-2)" }}>
+                <div className="row" style={{ gap: "var(--s-2)" }}>
+                  <input
+                    className="input"
+                    style={{ flex: 1, minWidth: 160 }}
+                    value={scene.onScreenText[0] ?? ""}
+                    placeholder="السطر الأول"
+                    onChange={(event) => update(index, { onScreenText: [event.target.value, scene.onScreenText[1] ?? ""] })}
+                  />
+                  <input
+                    className="input"
+                    style={{ flex: 1, minWidth: 160 }}
+                    value={scene.onScreenText[1] ?? ""}
+                    placeholder="السطر الثاني (اختياري)"
+                    onChange={(event) => update(index, { onScreenText: [scene.onScreenText[0] ?? "", event.target.value] })}
+                  />
+                </div>
+                <div className="row" style={{ gap: "var(--s-2)" }}>
+                  <input
+                    className="input"
+                    type="number"
+                    step="0.1"
+                    style={{ width: 96 }}
+                    value={scene.startSec}
+                    onChange={(event) => update(index, { startSec: Number(event.target.value) })}
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    step="0.1"
+                    style={{ width: 96 }}
+                    value={scene.endSec}
+                    onChange={(event) => update(index, { endSec: Number(event.target.value) })}
+                  />
+                  <select
+                    className="select"
+                    style={{ width: 130 }}
+                    value={scene.transition.out}
+                    onChange={(event) =>
+                      update(index, {
+                        transition: {
+                          out: event.target.value as "cut" | "whip" | "dissolve",
+                          durationSec: event.target.value === "cut" ? 0 : 0.24,
+                        },
+                      })
+                    }
+                  >
+                    <option value="cut">قطع</option>
+                    <option value="whip">whip</option>
+                    <option value="dissolve">ذوبان</option>
+                  </select>
+                  <select
+                    className="select"
+                    style={{ width: 150 }}
+                    value={scene.elements[0]?.name ?? "card"}
+                    onChange={(event) => update(index, { elements: [{ name: event.target.value, family: "physical" }] })}
+                  >
+                    {elements.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="color"
+                    aria-label="لون المشهد"
+                    style={{ width: 44, height: 38, border: "1px solid var(--line-strong)", borderRadius: 10, background: "var(--surface)" }}
+                    value={scene.accentColor}
+                    onChange={(event) => update(index, { accentColor: event.target.value })}
+                  />
+                  <select
+                    className="select"
+                    style={{ width: 160 }}
+                    value={scene.sfx[0]?.file ?? ""}
+                    onChange={(event) =>
+                      update(index, {
+                        sfx: event.target.value
+                          ? [{ file: event.target.value, atSec: scene.startSec, levelDb: scene.sfx[0]?.levelDb ?? 14 }]
+                          : [],
+                      })
+                    }
+                  >
+                    <option value="">بلا مؤثر</option>
+                    {sfxFiles.map((file) => (
+                      <option key={file} value={file}>
+                        {file}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="row" style={{ gap: "var(--s-2)" }}>
+                  <input
+                    className="input"
+                    style={{ flex: 1, minWidth: 120 }}
+                    value={scene.idea.object}
+                    placeholder="الكائن"
+                    onChange={(event) => update(index, { idea: { ...scene.idea, object: event.target.value } })}
+                  />
+                  <input
+                    className="input"
+                    style={{ flex: 1, minWidth: 120 }}
+                    value={scene.idea.action}
+                    placeholder="الفعل"
+                    onChange={(event) => update(index, { idea: { ...scene.idea, action: event.target.value } })}
+                  />
+                  <input
+                    className="input"
+                    style={{ flex: 1, minWidth: 120 }}
+                    value={scene.idea.result}
+                    placeholder="النتيجة المرئية"
+                    onChange={(event) => update(index, { idea: { ...scene.idea, result: event.target.value } })}
+                  />
                 </div>
                 <div className="scene-tags">
-                  {scene.elements.map((element) => (
-                    <Chip key={`${scene.id}-${element.name}`} tone="neutral">
-                      {element.name}
-                    </Chip>
-                  ))}
                   <Chip tone="neutral">{t("sheet.words", { n: scene.words.length })}</Chip>
                   <Chip tone="neutral">{t("sheet.sfx", { n: scene.sfx.length })}</Chip>
+                  {scene.words.slice(0, 6).map((word, wordIndex) => (
+                    <Chip key={`${scene.id}-w${wordIndex}`} tone="neutral">
+                      {word.text}
+                    </Chip>
+                  ))}
                 </div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "var(--s-2)" }}>
-                <span
-                  aria-label={scene.accentColor}
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 6,
-                    background: scene.accentColor,
-                    border: "1px solid var(--line)",
-                  }}
-                />
-                <span className="scene-time">{scene.transition.out}</span>
               </div>
             </div>
           ))}
@@ -546,8 +687,8 @@ function SheetTab({
             </div>
           ) : (
             <div className="grid" style={{ gap: "var(--s-2)" }}>
-              {issues.map((issue, index) => (
-                <div className="notice notice-warn" key={`${issue.code}-${index}`}>
+              {issues.map((issue, position) => (
+                <div className="notice notice-warn" key={`${issue.code}-${position}`}>
                   <Icon name="alert" size={16} />
                   <span>
                     {issue.message}
