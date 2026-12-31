@@ -11,7 +11,7 @@ import type { Router } from "../http.js";
 import { HttpError } from "../http.js";
 import { readSheet, getProject, readSource } from "../store.js";
 import { dbEnabled, dbListRenders, dbPutRender, type RenderRow } from "../db.js";
-import { writeSceneBlock, validateSceneCode, planScenes, type ScenePlan, type ScenePlanItem } from "@median/engine";
+import { writeSceneBlock, validateSceneBlock, validateSceneCode, planScenes, type ScenePlan, type ScenePlanItem } from "@median/engine";
 import { loadPack } from "@median/engine";
 import { config } from "../config.js";
 import path from "node:path";
@@ -149,9 +149,9 @@ export function registerWorkerRoutes(router: Router): void {
     const sheet = await readSheet(id);
     const input = await sceneInput(project, sheet);
     const code = await writeSceneBlock(modelConfig(ctx), input, index, request.plan, request.neighbours ?? "");
-    const check = validateSceneCode(`(function(){const tl=gsap.timeline();window.__tl=tl;
-${code}
-window.__seek=function(){};window.__duration=1;window.__ready=true;})();`);
+    // A block is judged as a block: the seek contract belongs to the file the
+    // worker assembles, and a block that defines its own is the static-film bug.
+    const check = validateSceneBlock(code, index);
     if (!check.ok) throw new HttpError(422, check.issues.join("؛ "));
     send(200, { index, code });
   });

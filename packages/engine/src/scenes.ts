@@ -99,6 +99,39 @@ export function validateSceneCode(code: string): { ok: boolean; issues: string[]
   return { ok: issues.length === 0, issues };
 }
 
+/**
+ * A single scene block, not a whole file.
+ *
+ * The seek contract belongs to the wrapper that assembles the film; a block that
+ * defines its own __seek is a block with its own timeline, and a film built from
+ * those renders one frozen frame. So a block is judged on what it must do —
+ * animate on the `tl` it is handed — and never asked for the wrapper's contract.
+ */
+export function validateSceneBlock(code: string, index: number): { ok: boolean; issues: string[] } {
+  const issues: string[] = [];
+  if (!code.trim()) issues.push("الكتلة فارغة");
+  if (!new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`).test(code)) {
+    issues.push(`لا تعرّف window.__SCENE_${index} = function`);
+  }
+  const globalTween = /\bgsap\.(to|from|fromTo|set|timeline)\s*\(/.exec(code);
+  if (globalTween) issues.push(`تستخدم gsap.${globalTween[1]} العالمي بدل tl — الفيلم سيخرج ساكناً`);
+  if (!/\btl\./.test(code)) issues.push("لا تضيف أي حركة إلى tl");
+  if (/window\.__(seek|duration|ready)\s*=/.test(code)) {
+    issues.push("تعيد تعريف عقد التشغيل (__seek/__duration/__ready) — الغلاف يملكه، اكتب المشهد فقط");
+  }
+  for (const banned of ["fetch(", "XMLHttpRequest", "import(", "document.write", "eval("]) {
+    if (code.includes(banned)) issues.push(`تستخدم ${banned} وهو ممنوع`);
+  }
+  if (issues.length === 0) {
+    try {
+      new Function(code);
+    } catch (error) {
+      issues.push(`خطأ نحوي: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+
 function durationFromCode(code: string): number {
   const matches = [...code.matchAll(/window\.__duration\s*=\s*([0-9.]+)/g)];
   const last = matches.at(-1);
@@ -297,6 +330,21 @@ export async function planScenes(
       scenes.push({ index: scene.index, startSec: scene.startSec, archetype: "depth-push", camera: "slow push in", transition: scene.transition.out, assets: [{ name: "شكل هندسي", status: "code" }], sfx: null });
     }
   }
+  // The plan describes the sheet's scenes and nothing else: an invented index
+  // would ask the worker for a scene that does not exist and stop the film.
+  const known = new Set(input.sheet.scenes.map((scene) => scene.index));
+  const matched = scenes.filter((scene) => known.has(scene.index));
+  const plan = (matched.length > 0 ? matched : [...input.sheet.scenes].map((scene) => ({
+    index: scene.index,
+    startSec: scene.startSec,
+    archetype: "depth-push" as (typeof ARCHETYPES)[number],
+    camera: "push in",
+    transition: "cut",
+    assets: [],
+    sfx: null,
+  }))).sort((a, b) => a.index - b.index);
+  scenes.length = 0;
+  scenes.push(...plan);
   // No two neighbouring scenes may share a pattern; the planner's repeats are
   // reassigned deterministically rather than accepted.
   scenes.sort((a, b) => a.index - b.index);
@@ -326,6 +374,17 @@ const SCENE_BLOCK_SYSTEM = [
   "- كل قراءة من S محمية بقيمة بديلة: const v = (S.g && S.g.key) ?? <رقم معقول>; لا تقرأ مساراً غير مذكور في مفاتيح الثوابت.",
   "- لا تفترض عناصر جاهزة في الصفحة إلا stage؛ أنشئ كل ما تحتاجه بنفسك.",
   "- ممنوع fetch أو import() أو document.write أو eval. لا صوت.",
+  "- ممنوع gsap.timeline أو gsap.to أو gsap.fromTo أو gsap.set. الحركة كلها عبر tl الممرَّر فقط، وإلا خرج الفيلم ساكناً.",
+  "  مثال صحيح:",
+  "  window.__SCENE_1 = function (tl, at, S, B) {",
+  "    const stage = document.getElementById('stage');",
+  "    const el = document.createElement('div');",
+  "    el.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;font-size:120px;';",
+  "    el.textContent = 'نص';",
+  "    stage.appendChild(el);",
+  "    tl.fromTo(el, { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out' }, at + 0.1);",
+  "    tl.to(el, { opacity: 0, duration: 0.3 }, at + 1.6);",
+  "  };",
   "",
   "أعِد الكود فقط داخل كتلة واحدة تبدأ بـ js.",
 ].join("\n");
@@ -399,7 +458,23 @@ function normalizeBlock(text: string, index: number): string {
   // Models wrap the block in their own IIFE; the wrapper's tail is unbalanced here.
   body = body.replace(/(\n\s*\}\)\s*\(\s*\)\s*;?\s*)+$/g, "").trim();
   if (!body.endsWith("};") && !body.endsWith("}")) body += "\n};";
-  return body;
+  return rewriteToSharedTimeline(body);
+}
+
+/**
+ * Makes a block animate on the film's timeline, whatever it tried to do.
+ *
+ * Models habitually open their own `gsap.timeline` and their own seek contract
+ * inside the block. Removing the declaration is what makes their tweens land on
+ * the `tl` the renderer seeks — the same edit a human would make, applied
+ * deterministically instead of hoping the next sample complies.
+ */
+function rewriteToSharedTimeline(body: string): string {
+  return body
+    .replace(/^\s*(?:const|let|var)\s+tl\s*=\s*gsap\.timeline\([^;]*\);?\s*$/gm, "")
+    .replace(/^\s*gsap\.set\(\s*document\.documentElement[^;]*;\s*$/gm, "")
+    .replace(/^\s*window\.__(?:seek|duration|ready)\s*=[^;]*;?\s*$/gm, "")
+    .replace(/^\s*tl\.time\([^)]*\);?\s*$/gm, "");
 }
 
 /**
@@ -426,18 +501,33 @@ async function sceneBlock(
   repairNote?: string,
 ): Promise<string> {
   const base = blockPrompt(input, index, neighbours, plan);
-  const prompt = repairNote ? `${base}\n\n## محاولتك السابقة رُفضت\n${repairNote}\nأعِد الكتلة كاملة مع تنفيذ المطلوب حرفياً.` : base;
-  const text = normalizeBlock(await generate(config.apiKey, config.model, prompt, repairNote ? 0.4 : 0.9), index);
-  if (!new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`).test(text)) {
-    throw new ModelError(`كتلة المشهد ${index} لا تعرّف دالتها`);
+  let note = repairNote;
+  let text = "";
+  // Two attempts: the first is the writing, the second is the repair. A scene
+  // that fails the contract twice is a real failure, not something to ship.
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const prompt = note ? `${base}\n\n## محاولتك السابقة رُفضت\n${note}\nأعِد الكتلة كاملة مع تنفيذ المطلوب حرفياً.` : base;
+    text = normalizeBlock(await generate(config.apiKey, config.model, prompt, note ? 0.4 : 0.9), index);
+    if (!new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`).test(text)) {
+      note = `الكتلة لا تعرّف window.__SCENE_${index} = function.`;
+      continue;
+    }
+    try {
+      new Function(text);
+    } catch (error) {
+      const tail = text.slice(-120).replace(/\s+/g, " ");
+      note = `خطأ نحوي: ${error instanceof Error ? error.message : String(error)} | نهاية الكتلة: ${tail}`;
+      continue;
+    }
+    const check = validateSceneBlock(text, index);
+    if (check.ok) return text;
+    if (process.env.DEBUG_SCENE) {
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(`/tmp/rejected-scene-${index}-${attempt}.js`, text);
+    }
+    note = check.issues.join(" | ");
   }
-  try {
-    new Function(text);
-  } catch (error) {
-    const tail = text.slice(-120).replace(/\s+/g, " ");
-    throw new ModelError(`كتلة المشهد ${index} فيها خطأ نحوي: ${error instanceof Error ? error.message : String(error)} | نهاية الكتلة: ${tail}`);
-  }
-  return text;
+  throw new ModelError(`كتلة المشهد ${index} لم تجتز العقد بعد محاولتين: ${note ?? "غير معروف"}`);
 }
 
 /**
