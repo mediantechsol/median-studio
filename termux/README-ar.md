@@ -2,15 +2,16 @@
 
 النسخة الكاملة تعمل على الجوال: توليد المشاهد بالذكاء الاصطناعي، الرسم، والترميز، بلا GitHub ولا سحابة.
 
-## التثبيت — ثلاثة أوامر
+## التثبيت — أمران
 
 ```bash
-pkg install -y git
-git clone --depth 1 https://github.com/mediantechsol/median-studio.git
-bash median-studio/termux/install.sh
+pkg install -y curl
+curl -fsSL -o install.sh https://raw.githubusercontent.com/mediantechsol/median-studio/main/termux/install.sh && bash install.sh
 ```
 
-`install.sh` يثبّت Debian داخل Termux (عبر proot)، ويضع فيه Node و Chromium و ffmpeg والخطوط العربية، ثم ينسخ المشروع داخل Debian ويثبّت اعتمادياته. المستودع عام، فلا يحتاج حساباً ولا مفتاحاً.
+`install.sh` يثبّت Debian داخل Termux (عبر proot)، ويضع فيه Node و Chromium و ffmpeg والخطوط العربية، ثم ينزّل المشروع كحزمة tar **قابلة للاستكمال** (لو انقطع الاتصال يكمل من حيث توقف بدل أن يعيد من الصفر) ويثبّت اعتمادياته.
+
+لو أردت النسخة الكاملة بالمستودع: `git clone --depth 1 https://github.com/mediantechsol/median-studio.git` ثم `bash median-studio/termux/install.sh` — لكن على شبكة بطيئة الحزمة أسرع وأثبت.
 
 ## التشغيل — أمر واحد
 

@@ -1,21 +1,20 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# ميديان ستوديو على الجوال — نسخة محلية كاملة داخل Ubuntu يعمل عبر proot.
+# ميديان ستوديو على الجوال — نسخة محلية كاملة داخل Debian يعمل عبر proot.
 #
-# لماذا Ubuntu داخل Termux: Chromium في Termux المباشر غير موثوق، وداخل proot
-# يعمل كأي حاسب، ويشارك الشبكة نفسها فتُفتح الواجهة على localhost من متصفح الجوال.
+# لماذا Debian: في Ubuntu صار chromium حزمة snap، و snap لا يعمل داخل proot.
+# لماذا proot أصلاً: Chromium في Termux المباشر غير موثوق، وداخل proot يعمل
+# كأي حاسب، ويشارك الشبكة نفسها فتُفتح الواجهة على localhost من متصفح الجوال.
 #
-# التشغيل من داخل المستودع المنسوخ:  bash termux/install.sh
+# لماذا حزمة tar وليس git clone: اتصال الجوال المتقطع يقتل الاستنساخ في منتصفه
+# ويعيده من الصفر. التنزيل بـcurl يكمل من حيث توقف (-C -).
 set -euo pipefail
 
-REPO="${REPO:-https://github.com/mediantechsol/median-studio.git}"
-# Debian، لا Ubuntu: في Ubuntu صار chromium حزمة snap، و snap لا يعمل داخل proot.
-# Debian يوزّع chromium كحزمة عادية، وهو المسار المثبت.
 DISTRO="${DISTRO:-debian}"
+SRC="${SRC:-https://codeload.github.com/mediantechsol/median-studio/tar.gz/refs/heads/main}"
+REPO="${REPO:-https://github.com/mediantechsol/median-studio.git}"
 say() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 
-# فحص الشبكة أولاً: أغلب فشل التثبيت على الجوال ليس في الحزم بل في DNS.
-# نفشل هنا برسالة عربية واضحة بدل أن يفشل apt بعد دقيقتين برسالة إنجليزية غامضة.
-say "٠/٢ فحص الشبكة"
+say "٠/٣ فحص الشبكة"
 # لا نعتمد على أداة قد لا تكون مثبتة: نفحص فقط إن وُجدت أداة تستطيع الفحص،
 # وإلا نترك apt يقول كلمته بدل أن نمنع تثبيتاً سليماً برسالة خاطئة.
 dns_broken=0
@@ -33,18 +32,16 @@ if [ "$dns_broken" = "1" ]; then
   ٢. اكتب خادم أسماء عاماً:
        echo "nameserver 8.8.8.8" > $PREFIX/etc/resolv.conf
        echo "nameserver 1.1.1.1" >> $PREFIX/etc/resolv.conf
-  ٣. أعد المحاولة:  bash termux/install.sh
-
-لو كان الخادم داخل شبكة تمنع 8.8.8.8، جرّب DNS الراوتر أو شبكة أخرى.
+  ٣. أعد المحاولة:  bash install.sh
 DNS_ERR
   exit 1
 fi
 
-say "١/٢ تجهيز Termux"
+say "١/٣ تجهيز Termux"
 pkg update -y
-pkg install -y proot-distro
+pkg install -y proot-distro curl
 
-say "٢/٢ تجهيز Ubuntu: Node و Chromium و ffmpeg والخطوط، ثم نسخ المشروع وتثبيت اعتمادياته"
+say "٢/٣ تجهيز Debian: Node و Chromium و ffmpeg والخطوط"
 if ! proot-distro list --installed | grep -q "^${DISTRO}"; then
   proot-distro install "${DISTRO}"
 fi
@@ -52,28 +49,60 @@ fi
 INNER=$(cat <<INNER_EOF
 set -e
 export DEBIAN_FRONTEND=noninteractive
+cd "\$HOME"
+
 for attempt in 1 2 3; do apt-get update -y && break || { echo "APT_RETRY \$attempt"; sleep 5; }; done
-apt-get install -y --no-install-recommends \
-  git ca-certificates curl gnupg ffmpeg chromium \
-  fonts-noto-core fonts-noto-color-emoji
-# Node 22 كما يعلن المشروع. لو تعذّر المصدر الخارجي، نكتفي بنسخة Debian.
-if ! command -v node >/dev/null 2>&1 || [ "\$(node -v | sed 's/v\\([0-9]*\\).*/\\1/')" -lt 20 ]; then
-  ( curl -fsSL --retry 3 https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs ) \
-    || { apt-get install -y nodejs npm; echo "NODE_FALLBACK: \$(node -v)"; }
+apt-get install -y --no-install-recommends ca-certificates curl git ffmpeg chromium fonts-noto-core fonts-noto-color-emoji
+
+# Node 22 كما يعلن المشروع، ولو تعذّر المصدر الخارجي نكتفي بنسخة Debian.
+node_major=0
+if command -v node >/dev/null 2>&1; then node_major=\$(node -v | sed 's/v\([0-9]*\).*/\1/'); fi
+if [ "\$node_major" -lt 20 ]; then
+  if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors https://deb.nodesource.com/setup_22.x | bash -; then
+    apt-get install -y nodejs
+  else
+    apt-get install -y nodejs npm
+    echo "NODE_FALLBACK: \$(node -v)"
+  fi
 fi
 node -v
-# المسار الذي يستخدمه عامل الرندر.
-if [ ! -x /usr/bin/chromium ] && [ -x /usr/bin/chromium-browser ]; then
-  ln -sf /usr/bin/chromium-browser /usr/bin/chromium
-fi
+
+# Chromium: المسار الذي يستخدمه عامل الرندر.
+if [ ! -x /usr/bin/chromium ] && [ -x /usr/bin/chromium-browser ]; then ln -sf /usr/bin/chromium-browser /usr/bin/chromium; fi
 test -x /usr/bin/chromium || { echo "CHROMIUM_MISSING"; exit 3; }
-cd "\$HOME"
-if [ -d median-studio/.git ]; then
-  git -C median-studio pull --ff-only
+
+# المصدر: حزمة tar قابلة للاستكمال، ثم git كخطة بديلة.
+got=0
+for attempt in 1 2 3; do
+  echo "== تنزيل المصدر (محاولة \$attempt) — يكمل من حيث توقف"
+  if curl -fL -C - --retry 8 --retry-delay 3 --retry-all-errors -o "\$HOME/median-studio.tar.gz" "${SRC}"; then
+    if tar -tzf "\$HOME/median-studio.tar.gz" >/dev/null 2>&1; then got=1; break; fi
+    echo "الحزمة تالفة، نعيد التنزيل من الصفر"
+    rm -f "\$HOME/median-studio.tar.gz"
+  fi
+  sleep 5
+done
+
+if [ "\$got" = "1" ]; then
+  rm -rf "\$HOME/median-studio.new"
+  mkdir -p "\$HOME/median-studio.new"
+  tar xzf "\$HOME/median-studio.tar.gz" -C "\$HOME/median-studio.new" --strip-components=1
+  rm -rf "\$HOME/median-studio"
+  mv "\$HOME/median-studio.new" "\$HOME/median-studio"
 else
-  for attempt in 1 2 3; do git clone --depth 1 ${REPO} median-studio && break || { echo "CLONE_RETRY \$attempt"; sleep 5; }; done
+  echo "== تعذّر التنزيل — نجرّب git على HTTP/1.1"
+  git config --global http.version HTTP/1.1
+  rm -rf "\$HOME/median-studio"
+  for attempt in 1 2 3; do
+    git -c http.version=HTTP/1.1 clone --depth 1 "${REPO}" "\$HOME/median-studio" && break
+    echo "CLONE_RETRY \$attempt"; sleep 5; rm -rf "\$HOME/median-studio"
+  done
+  test -d "\$HOME/median-studio/.git" || { echo "SOURCE_FETCH_FAILED"; exit 4; }
 fi
-cd median-studio
+
+cd "\$HOME/median-studio"
+npm config set fetch-retries 6
+npm config set fetch-retry-maxtimeout 180000
 npm ci --no-audit --no-fund
 [ -f .env ] || cp termux/env.example .env
 echo "INSTALLED: \$HOME/median-studio"
