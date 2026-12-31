@@ -5,6 +5,7 @@ import { extractZip, findPackRoot, importPack, listPacks, loadPack, PackError, r
 import type { Router } from "../http.js";
 import { HttpError } from "../http.js";
 import { config } from "../config.js";
+import { mirrorPack } from "../pack-sync.js";
 
 export function registerPackRoutes(router: Router): void {
   router.get("/api/packs", async ({ send }) => {
@@ -69,6 +70,7 @@ export function registerPackRoutes(router: Router): void {
       await extractZip(new Uint8Array(bytes), staging);
       const root = await findPackRoot(staging);
       const pack = await importPack(root, config.packsDir);
+      await mirrorPack(pack.id);
       const { dir, ...rest } = pack;
       send(201, rest);
     } catch (error) {
@@ -207,6 +209,7 @@ ${sfx.length > 0 ? `المؤثرات: ${sfx.join(", ")}` : "بلا مؤثرات 
     };
     await fs.writeFile(path.join(dir, "pack.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
+    await mirrorPack(id);
     const pack = await loadPack(dir);
     const { dir: _dir, ...rest } = pack;
     send(201, rest);
@@ -217,6 +220,7 @@ ${sfx.length > 0 ? `المؤثرات: ${sfx.join(", ")}` : "بلا مؤثرات 
     if (!input.sourcePath) throw new HttpError(400, "sourcePath is required");
     try {
       const pack = await importPack(input.sourcePath, config.packsDir);
+      await mirrorPack(pack.id);
       const { dir, ...rest } = pack;
       send(201, rest);
     } catch (error) {

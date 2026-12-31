@@ -4,6 +4,7 @@ import { serveStatic } from "./static.js";
 import { config } from "./config.js";
 import { ensureDataDirs } from "./store.js";
 import { seedBundledPacks } from "./packs-boot.js";
+import { hydratePacks } from "./pack-sync.js";
 import { registerPackRoutes } from "./routes/packs.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
@@ -18,6 +19,7 @@ registerAiRoutes(router);
 
 await ensureDataDirs();
 await seedBundledPacks();
+await hydratePacks();
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);

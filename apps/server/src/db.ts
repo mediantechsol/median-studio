@@ -73,6 +73,16 @@ export function ensureDbSchema(): Promise<void> {
          )`,
       );
       await sql.query(
+        `create table if not exists pack_files (
+           pack_id text not null,
+           path text not null,
+           mime text not null,
+           data text not null,
+           bytes bigint not null,
+           primary key (pack_id, path)
+         )`,
+      );
+      await sql.query(
         `create table if not exists sources (
            project_id text not null,
            kind text not null,
@@ -185,4 +195,54 @@ export async function dbPutSetting(key: string, data: unknown): Promise<void> {
      on conflict (key) do update set data = excluded.data, updated_at = now()`,
     [key, JSON.stringify(data)],
   );
+}
+
+// ---- pack files ----------------------------------------------------------
+//
+// A pack is a folder of small files: manifest, constants, fonts, sound
+// effects. The instance filesystem is scratch space, so the folder is mirrored
+// here and rebuilt on disk when an instance that never saw it needs it.
+
+export interface PackFileRow {
+  pack_id: string;
+  path: string;
+  mime: string;
+  /** base64 */
+  data: string;
+  bytes: number;
+}
+
+export async function dbPutPackFile(row: PackFileRow): Promise<void> {
+  await ensureDbSchema();
+  await client().query(
+    `insert into pack_files (pack_id, path, mime, data, bytes) values ($1, $2, $3, $4, $5)
+     on conflict (pack_id, path) do update set
+       mime = excluded.mime, data = excluded.data, bytes = excluded.bytes`,
+    [row.pack_id, row.path, row.mime, row.data, row.bytes],
+  );
+}
+
+export async function dbListPackIds(): Promise<string[]> {
+  await ensureDbSchema();
+  const rows = (await client().query(`select distinct pack_id from pack_files order by pack_id`)) as Row[];
+  return rows.map((row) => String(row.pack_id));
+}
+
+export async function dbListPackFiles(packId: string): Promise<PackFileRow[]> {
+  await ensureDbSchema();
+  const rows = (await client().query(`select pack_id, path, mime, data, bytes from pack_files where pack_id = $1`, [
+    packId,
+  ])) as Row[];
+  return rows.map((row) => ({
+    pack_id: String(row.pack_id),
+    path: String(row.path),
+    mime: String(row.mime),
+    data: String(row.data),
+    bytes: Number(row.bytes),
+  }));
+}
+
+export async function dbDeletePack(packId: string): Promise<void> {
+  await ensureDbSchema();
+  await client().query(`delete from pack_files where pack_id = $1`, [packId]);
 }

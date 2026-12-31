@@ -13,6 +13,7 @@ import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerAiRoutes } from "./routes/ai.js";
 import { config } from "./config.js";
 import { ensureDemoProject } from "./demo.js";
+import { hydratePacks } from "./pack-sync.js";
 import { seedBundledPacks } from "./packs-boot.js";
 
 // Read-only packs ship with the function; project data has to live in /tmp.
@@ -50,8 +51,10 @@ export default async function handler(req: VercelRequest, res: ServerResponse): 
 
   const url = new URL(`${pathname}${query.toString() ? `?${query}` : ""}`, `http://${headerHost}`);
 
-  // Packs first: the demo project is built from one.
+  // Packs first: the demo project is built from one. Bundled packs are copied
+  // once, then any pack the database knows and this instance lacks is restored.
   await seedBundledPacks();
+  await hydratePacks();
   await ensureDemoProject();
 
   const matched = router.match(req.method ?? "GET", pathname);

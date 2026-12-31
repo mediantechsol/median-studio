@@ -90,9 +90,9 @@ var HttpError = class extends Error {
 };
 
 // apps/server/src/routes/packs.ts
-import path7 from "node:path";
-import { promises as fs5 } from "node:fs";
-import { randomUUID } from "node:crypto";
+import path9 from "node:path";
+import { promises as fs8 } from "node:fs";
+import { randomUUID as randomUUID2 } from "node:crypto";
 
 // packages/engine/src/fs.ts
 import { promises as fs } from "node:fs";
@@ -124,11 +124,11 @@ async function writeJson(file, value) {
 async function measureTree(dir) {
   let sizeBytes = 0;
   let fileCount = 0;
-  const walk = async (current) => {
+  const walk2 = async (current) => {
     const entries = await fs.readdir(current, { withFileTypes: true });
     for (const entry of entries) {
       const next = path.join(current, entry.name);
-      if (entry.isDirectory()) await walk(next);
+      if (entry.isDirectory()) await walk2(next);
       else if (entry.isFile()) {
         const stat = await fs.stat(next);
         sizeBytes += stat.size;
@@ -136,7 +136,7 @@ async function measureTree(dir) {
       }
     }
   };
-  await walk(dir);
+  await walk2(dir);
   return { sizeBytes, fileCount };
 }
 
@@ -151,8 +151,8 @@ var PACK_FORMAT_VERSION = 1;
 var HEX = /^#[0-9a-fA-F]{6}$/;
 function validateManifest(manifest, exists2) {
   const issues = [];
-  const need = (code, message, path12) => {
-    issues.push(path12 === void 0 ? { code, message } : { code, message, path: path12 });
+  const need = (code, message, path13) => {
+    issues.push(path13 === void 0 ? { code, message } : { code, message, path: path13 });
   };
   if (manifest.formatVersion !== 1) need("pack.format", "unsupported pack format version");
   if (!manifest.id.trim()) need("pack.id", "pack id is empty");
@@ -171,9 +171,9 @@ function validateManifest(manifest, exists2) {
     );
   }
   if (manifest.engine.motionLibPath) required.push(["engine.motionLibPath", manifest.engine.motionLibPath]);
-  for (const [field, path12] of required) {
-    if (!path12) need("pack.missing-field", `${field} is required`, field);
-    else if (!exists2(path12)) need("pack.missing-file", `${field} points at a missing file`, path12);
+  for (const [field, path13] of required) {
+    if (!path13) need("pack.missing-field", `${field} is required`, field);
+    else if (!exists2(path13)) need("pack.missing-file", `${field} points at a missing file`, path13);
   }
   for (const font of manifest.fonts) {
     if (!exists2(font)) need("pack.missing-file", "font file is missing", font);
@@ -359,16 +359,16 @@ async function listFiles(dir, prefix) {
 }
 async function writeManifestDoc(pack) {
   const rows = [];
-  const walk = async (relative) => {
+  const walk2 = async (relative) => {
     const full = path2.join(pack.dir, relative);
     const entries = await fs2.readdir(full, { withFileTypes: true });
     for (const entry of entries) {
       const next = path2.posix.join(relative, entry.name);
-      if (entry.isDirectory()) await walk(next);
+      if (entry.isDirectory()) await walk2(next);
       else rows.push(`| \`${next}\` | ${(await fs2.stat(path2.join(pack.dir, next))).size} |`);
     }
   };
-  await walk(".");
+  await walk2(".");
   const body = [
     `# \u0628\u064A\u0627\u0646 \u0627\u0644\u062D\u0632\u0645\u0629 \u2014 ${pack.name}`,
     "",
@@ -1742,15 +1742,15 @@ async function findPackRoot(dir) {
 }
 async function zipDirectory(dir) {
   const files = {};
-  const walk = async (current, prefix) => {
+  const walk2 = async (current, prefix) => {
     for (const entry of await fs4.readdir(current, { withFileTypes: true })) {
       const next = path5.join(current, entry.name);
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) await walk(next, relative);
+      if (entry.isDirectory()) await walk2(next, relative);
       else if (entry.isFile()) files[relative] = new Uint8Array(await fs4.readFile(next));
     }
   };
-  await walk(dir, "");
+  await walk2(dir, "");
   return zipSync(files, { level: 6 });
 }
 
@@ -1794,189 +1794,9 @@ var config = {
 var projectsDir = () => path6.join(config.dataDir, "projects");
 var settingsFile = () => path6.join(config.dataDir, "settings.json");
 
-// apps/server/src/routes/packs.ts
-function registerPackRoutes(router2) {
-  router2.get("/api/packs", async ({ send }) => {
-    const packs = await listPacks(config.packsDir);
-    send(200, {
-      packs: packs.map(({ dir, ...rest }) => rest)
-    });
-  });
-  router2.get("/api/packs/:id", async ({ params, send }) => {
-    const pack = await loadPack(path7.join(config.packsDir, params.id ?? ""));
-    const { dir, ...rest } = pack;
-    send(200, rest);
-  });
-  router2.get("/api/packs/:id/file", async ({ params, query, res }) => {
-    const relative = query.get("path") ?? "";
-    const packDir = path7.join(config.packsDir, params.id ?? "");
-    const file = resolveInside(packDir, relative);
-    const bytes = await fs5.readFile(file).catch(() => null);
-    if (!bytes) throw new HttpError(404, "\u0645\u0644\u0641 \u0627\u0644\u062D\u0632\u0645\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F");
-    const type = relative.endsWith(".otf") ? "font/otf" : relative.endsWith(".ttf") ? "font/ttf" : relative.endsWith(".woff2") ? "font/woff2" : relative.endsWith(".woff") ? "font/woff" : relative.endsWith(".mp3") ? "audio/mpeg" : relative.endsWith(".js") ? "text/javascript; charset=utf-8" : relative.endsWith(".md") ? "text/markdown; charset=utf-8" : "application/octet-stream";
-    res.writeHead(200, { "content-type": type, "content-length": bytes.length, "cache-control": "public, max-age=600" });
-    res.end(bytes);
-  });
-  router2.get("/api/packs/:id/archive", async ({ params, res }) => {
-    const packDir = path7.join(config.packsDir, params.id ?? "");
-    if (!await fs5.stat(packDir).catch(() => null)) throw new HttpError(404, "\u0627\u0644\u062D\u0632\u0645\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629");
-    const bytes = await zipDirectory(packDir);
-    res.writeHead(200, {
-      "content-type": "application/zip",
-      "content-length": bytes.length,
-      "content-disposition": `attachment; filename="${params.id}.zip"`
-    });
-    res.end(Buffer.from(bytes));
-  });
-  router2.post("/api/packs/upload", async ({ query, raw, send }) => {
-    const bytes = await raw();
-    if (bytes.length === 0) throw new HttpError(400, "\u0627\u0644\u0645\u0644\u0641 \u0641\u0627\u0636\u064A");
-    if (bytes.length > 40 * 1024 * 1024) throw new HttpError(413, "\u0627\u0644\u062D\u0632\u0645\u0629 \u0623\u0643\u0628\u0631 \u0645\u0646 40 \u0645\u064A\u062C\u0627");
-    const staging = path7.join(config.dataDir, "tmp", `pack-${randomUUID()}`);
-    try {
-      await extractZip(new Uint8Array(bytes), staging);
-      const root = await findPackRoot(staging);
-      const pack = await importPack(root, config.packsDir);
-      const { dir, ...rest } = pack;
-      send(201, rest);
-    } catch (error) {
-      if (error instanceof PackError) {
-        send(422, { error: error.message, issues: error.issues });
-        return;
-      }
-      throw error;
-    } finally {
-      await fs5.rm(staging, { recursive: true, force: true });
-    }
-  });
-  router2.post("/api/packs/create", async ({ body, send }) => {
-    const input = await body();
-    const name = (input.name ?? "").trim();
-    if (!name) throw new HttpError(400, "\u0627\u0633\u0645 \u0627\u0644\u0633\u062A\u0627\u064A\u0644 \u0645\u0637\u0644\u0648\u0628");
-    const canvas = {
-      width: Math.round(input.canvas?.width ?? 1080),
-      height: Math.round(input.canvas?.height ?? 1920),
-      fps: Math.round(input.canvas?.fps ?? 30)
-    };
-    if (canvas.width <= 0 || canvas.height <= 0 || canvas.fps <= 0) throw new HttpError(400, "\u0645\u0642\u0627\u0633 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D");
-    const hex = (value, fallback) => /^#[0-9a-fA-F]{6}$/.test(value ?? "") ? value.toLowerCase() : fallback;
-    const colors = {
-      accent: hex(input.colors?.accent, "#3CA9FF"),
-      paper: hex(input.colors?.paper, "#FFFFFF"),
-      ink: hex(input.colors?.ink, "#0B0F14")
-    };
-    const heroPx = Math.min(canvas.width * 0.2, Math.max(canvas.width * 0.04, Math.round(input.heroPx ?? canvas.width * 0.088)));
-    const entrySec = Math.min(2, Math.max(0.05, Number(input.entrySec ?? 0.3)));
-    const id = `studio-${randomUUID().slice(0, 8)}`;
-    const dir = path7.join(config.packsDir, id);
-    const specPath = `styles/${id}.md`;
-    const constantsPath = `styles/${id}.constants.js`;
-    const safeName = (value) => path7.basename(value ?? "").replace(/[^\w.\-]+/g, "-").replace(/^-+/, "") || "asset.bin";
-    const fonts = [];
-    const sfx = [];
-    await fs5.mkdir(path7.join(dir, "styles"), { recursive: true });
-    await fs5.mkdir(path7.join(dir, "fonts"), { recursive: true });
-    await fs5.mkdir(path7.join(dir, "assets", "sfx"), { recursive: true });
-    for (const font of input.fonts ?? []) {
-      if (!font.data) continue;
-      const filename = safeName(font.filename);
-      if (!/\.(otf|ttf|woff2?)$/i.test(filename)) continue;
-      await fs5.writeFile(path7.join(dir, "fonts", filename), Buffer.from(font.data, "base64"));
-      fonts.push(`fonts/${filename}`);
-    }
-    for (const effect of input.sfx ?? []) {
-      if (!effect.data) continue;
-      const filename = safeName(effect.filename);
-      if (!/\.(mp3|wav|m4a|ogg)$/i.test(filename)) continue;
-      await fs5.writeFile(path7.join(dir, "assets", "sfx", filename), Buffer.from(effect.data, "base64"));
-      sfx.push(`assets/sfx/${filename}`);
-    }
-    const constants = `// Generated by Median Studio \u2014 the values this pack renders with.
-window.STYLE = {
-  styleName: ${JSON.stringify(name)},
-  palette: {
-    accent: ${JSON.stringify(colors.accent)},
-    paper: ${JSON.stringify(colors.paper)},
-    ink: ${JSON.stringify(colors.ink)},
-  },
-  heroPx: ${heroPx},
-  entrySecMin: ${entrySec},
-};
-`;
-    await fs5.writeFile(path7.join(dir, constantsPath), constants);
-    const spec = `# \u0633\u062A\u0627\u064A\u0644 ${name}
-
-## \u0661. \u0627\u0644\u0647\u0648\u064A\u0629
-\u0633\u062A\u0627\u064A\u0644 \u0623\u064F\u0646\u0634\u0626 \u062F\u0627\u062E\u0644 \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648 \u0645\u0646 \u0642\u064A\u0645 \u0645\u062E\u062A\u0627\u0631\u0629\u060C \u0644\u0627 \u0645\u0642\u0627\u0633\u0627\u064B \u0645\u0646 \u0645\u0631\u062C\u0639 \u0628\u0635\u0631\u064A.
-
-## \u0662. \u0627\u0644\u0644\u0648\u062D\u0629
-- \u062E\u0644\u0641\u064A\u0629: ${colors.paper}
-- \u062D\u0628\u0631: ${colors.ink}
-- \u0644\u0648\u0646 \u0645\u0645\u064A\u0632: ${colors.accent}
-
-## \u0663. \u0627\u0644\u0645\u0642\u0627\u0633
-${canvas.width}\xD7${canvas.height} \u0628\u0645\u0639\u062F\u0644 ${canvas.fps} \u0625\u0637\u0627\u0631\u0627\u064B \u0641\u064A \u0627\u0644\u062B\u0627\u0646\u064A\u0629.
-
-## \u0664. \u0627\u0644\u0637\u0628\u0627\u0639\u0629
-\u0645\u0642\u0627\u0633 \u0627\u0644\u0639\u0646\u0648\u0627\u0646 ${heroPx} \u0628\u0643\u0633\u0644 (${(heroPx / canvas.width).toFixed(3)} \u0645\u0646 \u0627\u0644\u0639\u0631\u0636).
-${fonts.length > 0 ? `\u0627\u0644\u062E\u0637\u0648\u0637: ${fonts.join(", ")}` : "\u0628\u0644\u0627 \u062E\u0637 \u0645\u0631\u0641\u0648\u0639 \u2014 \u064A\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u062E\u0637 \u0627\u0644\u0647\u0648\u064A\u0629."}
-
-## \u0665. \u0627\u0644\u062D\u0631\u0643\u0629
-\u0645\u062F\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u062F\u0646\u064A\u0627 ${entrySec} \u062B\u0627\u0646\u064A\u0629.
-
-## \u0666. \u0627\u0644\u0635\u0648\u062A
-${sfx.length > 0 ? `\u0627\u0644\u0645\u0624\u062B\u0631\u0627\u062A: ${sfx.join(", ")}` : "\u0628\u0644\u0627 \u0645\u0624\u062B\u0631\u0627\u062A \u0645\u0631\u0641\u0648\u0639\u0629."}
-
-## \u0667. \u0645\u0627 \u0644\u0627 \u064A\u0641\u0639\u0644\u0647
-\u0644\u0627 \u064A\u0637\u0627\u0628\u0642 \u0641\u064A\u0644\u0645\u0627\u064B \u0645\u0631\u062C\u0639\u064A\u0627\u064B\u061B \u0642\u064A\u0645\u0647 \u0645\u062E\u062A\u0627\u0631\u0629 \u0644\u0627 \u0645\u0642\u0627\u0633\u0629.
-`;
-    await fs5.writeFile(path7.join(dir, specPath), spec);
-    const manifest = {
-      formatVersion: 1,
-      id,
-      name,
-      version: "1.0.0",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      style: { name: id, specPath, constantsPath },
-      canvas,
-      engine: { stagePath: "", renderPath: "", audioPath: "" },
-      mounts: [],
-      fonts,
-      assets: { sfx, brand: [], audio: [] },
-      examples: [],
-      capabilities: { canvasRenderer: true },
-      notes: "\u0623\u064F\u0646\u0634\u0626 \u0645\u0646 \u0648\u0627\u062C\u0647\u0629 \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648."
-    };
-    await fs5.writeFile(path7.join(dir, "pack.json"), `${JSON.stringify(manifest, null, 2)}
-`);
-    const pack = await loadPack(dir);
-    const { dir: _dir, ...rest } = pack;
-    send(201, rest);
-  });
-  router2.post("/api/packs/import", async ({ body, send }) => {
-    const input = await body();
-    if (!input.sourcePath) throw new HttpError(400, "sourcePath is required");
-    try {
-      const pack = await importPack(input.sourcePath, config.packsDir);
-      const { dir, ...rest } = pack;
-      send(201, rest);
-    } catch (error) {
-      if (error instanceof PackError) {
-        send(422, { error: error.message, issues: error.issues });
-        return;
-      }
-      throw error;
-    }
-  });
-}
-
-// apps/server/src/routes/projects.ts
-import path9 from "node:path";
-
-// apps/server/src/store.ts
+// apps/server/src/pack-sync.ts
 import { promises as fs7 } from "node:fs";
 import path8 from "node:path";
-import { randomUUID as randomUUID2 } from "node:crypto";
 
 // node_modules/@neondatabase/serverless/index.mjs
 var Ro = Object.create;
@@ -7002,12 +6822,12 @@ function ls(r) {
   );
 }
 a(ls, "stringToWellFormed");
-function fs6(r) {
+function fs5(r) {
   let { query: e, params: t } = r instanceof je ? r.toParameterizedQuery() : r;
   return { query: ls(e), params: t.map((n) => Wu(ls((0, ds.prepareValue)(n)))) };
 }
 a(
-  fs6,
+  fs5,
   "prepareQuery"
 );
 function ys(r, e = {}) {
@@ -7042,7 +6862,7 @@ function ys(r, e = {}) {
     let {
       fetchEndpoint: k,
       fetchFunction: Q
-    } = de, he = Array.isArray(g) ? { queries: g.map((G) => fs6(G)) } : fs6(g), I = i ?? {}, C = t ?? false, re = n ?? false, ne = s, j = o, oe = u;
+    } = de, he = Array.isArray(g) ? { queries: g.map((G) => fs5(G)) } : fs5(g), I = i ?? {}, C = t ?? false, re = n ?? false, ne = s, j = o, oe = u;
     S !== void 0 && (S.fetchOptions !== void 0 && (I = { ...I, ...S.fetchOptions }), S.arrayMode !== void 0 && (C = S.arrayMode), S.fullResults !== void 0 && (re = S.fullResults), S.isolationLevel !== void 0 && (ne = S.isolationLevel), S.readOnly !== void 0 && (j = S.readOnly), S.deferrable !== void 0 && (oe = S.deferrable)), w !== void 0 && !Array.isArray(
       w
     ) && w.fetchOptions !== void 0 && (I = { ...I, ...w.fetchOptions });
@@ -7316,6 +7136,16 @@ function ensureDbSchema() {
          )`
       );
       await sql.query(
+        `create table if not exists pack_files (
+           pack_id text not null,
+           path text not null,
+           mime text not null,
+           data text not null,
+           bytes bigint not null,
+           primary key (pack_id, path)
+         )`
+      );
+      await sql.query(
         `create table if not exists sources (
            project_id text not null,
            kind text not null,
@@ -7404,8 +7234,38 @@ async function dbPutSetting(key, data) {
     [key, JSON.stringify(data)]
   );
 }
+async function dbPutPackFile(row) {
+  await ensureDbSchema();
+  await client().query(
+    `insert into pack_files (pack_id, path, mime, data, bytes) values ($1, $2, $3, $4, $5)
+     on conflict (pack_id, path) do update set
+       mime = excluded.mime, data = excluded.data, bytes = excluded.bytes`,
+    [row.pack_id, row.path, row.mime, row.data, row.bytes]
+  );
+}
+async function dbListPackIds() {
+  await ensureDbSchema();
+  const rows = await client().query(`select distinct pack_id from pack_files order by pack_id`);
+  return rows.map((row) => String(row.pack_id));
+}
+async function dbListPackFiles(packId) {
+  await ensureDbSchema();
+  const rows = await client().query(`select pack_id, path, mime, data, bytes from pack_files where pack_id = $1`, [
+    packId
+  ]);
+  return rows.map((row) => ({
+    pack_id: String(row.pack_id),
+    path: String(row.path),
+    mime: String(row.mime),
+    data: String(row.data),
+    bytes: Number(row.bytes)
+  }));
+}
 
 // apps/server/src/store.ts
+import { promises as fs6 } from "node:fs";
+import path7 from "node:path";
+import { randomUUID } from "node:crypto";
 var T_PROJECTS = "projects";
 var T_SHEETS = "sheets";
 var T_TRANSCRIPTS = "transcripts";
@@ -7415,13 +7275,13 @@ async function saveMeta(meta) {
     await dbPutDoc(T_PROJECTS, meta.id, meta);
     return;
   }
-  await writeJson(path8.join(projectPath(meta.id), META), meta);
+  await writeJson(path7.join(projectPath(meta.id), META), meta);
 }
 var META = "project.json";
 var SHEET = "sheet/director-sheet.json";
-var projectPath = (id) => path8.join(projectsDir(), id);
+var projectPath = (id) => path7.join(projectsDir(), id);
 async function ensureDataDirs() {
-  await fs7.mkdir(projectsDir(), { recursive: true });
+  await fs6.mkdir(projectsDir(), { recursive: true });
 }
 async function listProjects() {
   if (dbEnabled()) {
@@ -7433,12 +7293,12 @@ async function listProjects() {
     return metas.map((row) => ({ ...row.data, sceneCount: counts.get(row.project_id) ?? 0 })).sort((a2, b3) => b3.updatedAt.localeCompare(a2.updatedAt));
   }
   await ensureDataDirs();
-  const entries = await fs7.readdir(projectsDir(), { withFileTypes: true });
+  const entries = await fs6.readdir(projectsDir(), { withFileTypes: true });
   const projects = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     try {
-      const meta = await readJson(path8.join(projectPath(entry.name), META));
+      const meta = await readJson(path7.join(projectPath(entry.name), META));
       const sheet = await readSheetOrNull(entry.name);
       projects.push({ ...meta, sceneCount: sheet?.scenes.length ?? 0 });
     } catch {
@@ -7453,13 +7313,13 @@ async function getProject(id) {
       if (meta) return meta;
       throw new Error("missing");
     }
-    return await readJson(path8.join(projectPath(id), META));
+    return await readJson(path7.join(projectPath(id), META));
   } catch {
     throw new HttpError(404, `project not found: ${id}`);
   }
 }
 async function createProject(input) {
-  const id = randomUUID2();
+  const id = randomUUID();
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const meta = {
     id,
@@ -7477,7 +7337,7 @@ async function createProject(input) {
   if (!dbEnabled()) {
     const dir = projectPath(id);
     for (const sub of ["source", "sheet", "renders", "exports", "work"]) {
-      await fs7.mkdir(path8.join(dir, sub), { recursive: true });
+      await fs6.mkdir(path7.join(dir, sub), { recursive: true });
     }
   }
   await saveMeta(meta);
@@ -7504,11 +7364,11 @@ async function deleteProject(id) {
     ]);
     return;
   }
-  await fs7.rm(projectPath(id), { recursive: true, force: true });
+  await fs6.rm(projectPath(id), { recursive: true, force: true });
 }
 async function saveSource(id, kind, filename, bytes) {
   const meta = await getProject(id);
-  const safeName = path8.basename(filename).replace(/[^\w.\-\u0600-\u06FF]+/g, "-");
+  const safeName = path7.basename(filename).replace(/[^\w.\-\u0600-\u06FF]+/g, "-");
   const addedAt = (/* @__PURE__ */ new Date()).toISOString();
   const asset = { kind, filename: safeName, bytes: bytes.length, addedAt };
   if (dbEnabled()) {
@@ -7521,9 +7381,9 @@ async function saveSource(id, kind, filename, bytes) {
       added_at: addedAt
     });
   } else {
-    const dir = path8.join(projectPath(id), "source");
-    await fs7.mkdir(dir, { recursive: true });
-    await fs7.writeFile(path8.join(dir, `${kind}-${safeName}`), bytes);
+    const dir = path7.join(projectPath(id), "source");
+    await fs6.mkdir(dir, { recursive: true });
+    await fs6.writeFile(path7.join(dir, `${kind}-${safeName}`), bytes);
   }
   const sources = [...meta.sources.filter((source) => source.kind !== kind), asset];
   const status = sources.some((source) => source.kind === "voiceover") ? "source_ready" : meta.status;
@@ -7534,7 +7394,7 @@ async function saveSource(id, kind, filename, bytes) {
 async function readSheetOrNull(id) {
   if (dbEnabled()) return dbGetDoc(T_SHEETS, id);
   try {
-    return await readJson(path8.join(projectPath(id), SHEET));
+    return await readJson(path7.join(projectPath(id), SHEET));
   } catch {
     return null;
   }
@@ -7544,7 +7404,7 @@ async function writeSheet(id, sheet) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const next = { ...sheet, updatedAt: now };
   if (dbEnabled()) await dbPutDoc(T_SHEETS, id, next);
-  else await writeJson(path8.join(projectPath(id), SHEET), next);
+  else await writeJson(path7.join(projectPath(id), SHEET), next);
   const status = meta.status === "draft" ? "sheet_ready" : meta.status;
   await saveMeta({ ...meta, sheetVersion: next.version, status, updatedAt: now });
   return next;
@@ -7553,14 +7413,14 @@ var TRANSCRIPT = "work/transcript.json";
 async function readTranscript(id) {
   if (dbEnabled()) return dbGetDoc(T_TRANSCRIPTS, id);
   try {
-    return await readJson(path8.join(projectPath(id), TRANSCRIPT));
+    return await readJson(path7.join(projectPath(id), TRANSCRIPT));
   } catch {
     return null;
   }
 }
 async function writeTranscript(id, value) {
   if (dbEnabled()) await dbPutDoc(T_TRANSCRIPTS, id, value);
-  else await writeJson(path8.join(projectPath(id), TRANSCRIPT), value);
+  else await writeJson(path7.join(projectPath(id), TRANSCRIPT), value);
   const meta = await getProject(id);
   await saveMeta({
     ...meta,
@@ -7582,7 +7442,7 @@ var MIME_BY_EXT = {
   ".pdf": "application/pdf",
   ".json": "application/json"
 };
-var mimeFor = (name) => MIME_BY_EXT[path8.extname(name).toLowerCase()] ?? "application/octet-stream";
+var mimeFor = (name) => MIME_BY_EXT[path7.extname(name).toLowerCase()] ?? "application/octet-stream";
 async function readSource(id, kind) {
   if (dbEnabled()) {
     const row = await dbGetSource(id, kind);
@@ -7591,14 +7451,14 @@ async function readSource(id, kind) {
   }
   const file = await sourcePath(id, kind);
   if (!file) return null;
-  return { bytes: await fs7.readFile(file), mime: mimeFor(file), filename: path8.basename(file) };
+  return { bytes: await fs6.readFile(file), mime: mimeFor(file), filename: path7.basename(file) };
 }
 async function sourcePath(id, kind) {
-  const dir = path8.join(projectPath(id), "source");
+  const dir = path7.join(projectPath(id), "source");
   try {
-    const files = await fs7.readdir(dir);
+    const files = await fs6.readdir(dir);
     const match = files.find((name) => name.startsWith(`${kind}-`));
-    return match ? path8.join(dir, match) : null;
+    return match ? path7.join(dir, match) : null;
   } catch {
     return null;
   }
@@ -7627,7 +7487,251 @@ async function writeSettings(next) {
   return next;
 }
 
+// apps/server/src/pack-sync.ts
+var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules"]);
+async function walk(root, relative = "") {
+  const dir = path8.join(root, relative);
+  const entries = await fs7.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const files = [];
+  for (const entry of entries) {
+    const next = relative ? path8.join(relative, entry.name) : entry.name;
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      files.push(...await walk(root, next));
+    } else if (entry.isFile()) {
+      files.push(next);
+    }
+  }
+  return files;
+}
+async function mirrorPack(packId) {
+  if (!dbEnabled()) return;
+  const dir = path8.join(config.packsDir, packId);
+  const files = await walk(dir);
+  for (const relative of files) {
+    const bytes = await fs7.readFile(path8.join(dir, relative)).catch(() => null);
+    if (!bytes) continue;
+    await dbPutPackFile({
+      pack_id: packId,
+      path: relative.split(path8.sep).join("/"),
+      mime: mimeFor(relative),
+      data: bytes.toString("base64"),
+      bytes: bytes.length
+    });
+  }
+}
+async function restorePack(packId) {
+  if (!dbEnabled()) return false;
+  const rows = await dbListPackFiles(packId);
+  if (rows.length === 0) return false;
+  const dir = path8.join(config.packsDir, packId);
+  for (const row of rows) {
+    const target = path8.join(dir, row.path);
+    await fs7.mkdir(path8.dirname(target), { recursive: true });
+    await fs7.writeFile(target, Buffer.from(row.data, "base64"));
+  }
+  return true;
+}
+var hydration = null;
+function hydratePacks() {
+  if (!dbEnabled()) return Promise.resolve();
+  if (!hydration) {
+    hydration = (async () => {
+      const ids = await dbListPackIds();
+      for (const id of ids) {
+        const manifest = path8.join(config.packsDir, id, "pack.json");
+        const present = await fs7.stat(manifest).then(() => true).catch(() => false);
+        if (!present) await restorePack(id);
+      }
+    })().catch((error) => {
+      hydration = null;
+      console.error("pack hydration failed:", error);
+    });
+  }
+  return hydration;
+}
+
+// apps/server/src/routes/packs.ts
+function registerPackRoutes(router2) {
+  router2.get("/api/packs", async ({ send }) => {
+    const packs = await listPacks(config.packsDir);
+    send(200, {
+      packs: packs.map(({ dir, ...rest }) => rest)
+    });
+  });
+  router2.get("/api/packs/:id", async ({ params, send }) => {
+    const pack = await loadPack(path9.join(config.packsDir, params.id ?? ""));
+    const { dir, ...rest } = pack;
+    send(200, rest);
+  });
+  router2.get("/api/packs/:id/file", async ({ params, query, res }) => {
+    const relative = query.get("path") ?? "";
+    const packDir = path9.join(config.packsDir, params.id ?? "");
+    const file = resolveInside(packDir, relative);
+    const bytes = await fs8.readFile(file).catch(() => null);
+    if (!bytes) throw new HttpError(404, "\u0645\u0644\u0641 \u0627\u0644\u062D\u0632\u0645\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F");
+    const type = relative.endsWith(".otf") ? "font/otf" : relative.endsWith(".ttf") ? "font/ttf" : relative.endsWith(".woff2") ? "font/woff2" : relative.endsWith(".woff") ? "font/woff" : relative.endsWith(".mp3") ? "audio/mpeg" : relative.endsWith(".js") ? "text/javascript; charset=utf-8" : relative.endsWith(".md") ? "text/markdown; charset=utf-8" : "application/octet-stream";
+    res.writeHead(200, { "content-type": type, "content-length": bytes.length, "cache-control": "public, max-age=600" });
+    res.end(bytes);
+  });
+  router2.get("/api/packs/:id/archive", async ({ params, res }) => {
+    const packDir = path9.join(config.packsDir, params.id ?? "");
+    if (!await fs8.stat(packDir).catch(() => null)) throw new HttpError(404, "\u0627\u0644\u062D\u0632\u0645\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629");
+    const bytes = await zipDirectory(packDir);
+    res.writeHead(200, {
+      "content-type": "application/zip",
+      "content-length": bytes.length,
+      "content-disposition": `attachment; filename="${params.id}.zip"`
+    });
+    res.end(Buffer.from(bytes));
+  });
+  router2.post("/api/packs/upload", async ({ query, raw, send }) => {
+    const bytes = await raw();
+    if (bytes.length === 0) throw new HttpError(400, "\u0627\u0644\u0645\u0644\u0641 \u0641\u0627\u0636\u064A");
+    if (bytes.length > 40 * 1024 * 1024) throw new HttpError(413, "\u0627\u0644\u062D\u0632\u0645\u0629 \u0623\u0643\u0628\u0631 \u0645\u0646 40 \u0645\u064A\u062C\u0627");
+    const staging = path9.join(config.dataDir, "tmp", `pack-${randomUUID2()}`);
+    try {
+      await extractZip(new Uint8Array(bytes), staging);
+      const root = await findPackRoot(staging);
+      const pack = await importPack(root, config.packsDir);
+      await mirrorPack(pack.id);
+      const { dir, ...rest } = pack;
+      send(201, rest);
+    } catch (error) {
+      if (error instanceof PackError) {
+        send(422, { error: error.message, issues: error.issues });
+        return;
+      }
+      throw error;
+    } finally {
+      await fs8.rm(staging, { recursive: true, force: true });
+    }
+  });
+  router2.post("/api/packs/create", async ({ body, send }) => {
+    const input = await body();
+    const name = (input.name ?? "").trim();
+    if (!name) throw new HttpError(400, "\u0627\u0633\u0645 \u0627\u0644\u0633\u062A\u0627\u064A\u0644 \u0645\u0637\u0644\u0648\u0628");
+    const canvas = {
+      width: Math.round(input.canvas?.width ?? 1080),
+      height: Math.round(input.canvas?.height ?? 1920),
+      fps: Math.round(input.canvas?.fps ?? 30)
+    };
+    if (canvas.width <= 0 || canvas.height <= 0 || canvas.fps <= 0) throw new HttpError(400, "\u0645\u0642\u0627\u0633 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D");
+    const hex = (value, fallback) => /^#[0-9a-fA-F]{6}$/.test(value ?? "") ? value.toLowerCase() : fallback;
+    const colors = {
+      accent: hex(input.colors?.accent, "#3CA9FF"),
+      paper: hex(input.colors?.paper, "#FFFFFF"),
+      ink: hex(input.colors?.ink, "#0B0F14")
+    };
+    const heroPx = Math.min(canvas.width * 0.2, Math.max(canvas.width * 0.04, Math.round(input.heroPx ?? canvas.width * 0.088)));
+    const entrySec = Math.min(2, Math.max(0.05, Number(input.entrySec ?? 0.3)));
+    const id = `studio-${randomUUID2().slice(0, 8)}`;
+    const dir = path9.join(config.packsDir, id);
+    const specPath = `styles/${id}.md`;
+    const constantsPath = `styles/${id}.constants.js`;
+    const safeName = (value) => path9.basename(value ?? "").replace(/[^\w.\-]+/g, "-").replace(/^-+/, "") || "asset.bin";
+    const fonts = [];
+    const sfx = [];
+    await fs8.mkdir(path9.join(dir, "styles"), { recursive: true });
+    await fs8.mkdir(path9.join(dir, "fonts"), { recursive: true });
+    await fs8.mkdir(path9.join(dir, "assets", "sfx"), { recursive: true });
+    for (const font of input.fonts ?? []) {
+      if (!font.data) continue;
+      const filename = safeName(font.filename);
+      if (!/\.(otf|ttf|woff2?)$/i.test(filename)) continue;
+      await fs8.writeFile(path9.join(dir, "fonts", filename), Buffer.from(font.data, "base64"));
+      fonts.push(`fonts/${filename}`);
+    }
+    for (const effect of input.sfx ?? []) {
+      if (!effect.data) continue;
+      const filename = safeName(effect.filename);
+      if (!/\.(mp3|wav|m4a|ogg)$/i.test(filename)) continue;
+      await fs8.writeFile(path9.join(dir, "assets", "sfx", filename), Buffer.from(effect.data, "base64"));
+      sfx.push(`assets/sfx/${filename}`);
+    }
+    const constants = `// Generated by Median Studio \u2014 the values this pack renders with.
+window.STYLE = {
+  styleName: ${JSON.stringify(name)},
+  palette: {
+    accent: ${JSON.stringify(colors.accent)},
+    paper: ${JSON.stringify(colors.paper)},
+    ink: ${JSON.stringify(colors.ink)},
+  },
+  heroPx: ${heroPx},
+  entrySecMin: ${entrySec},
+};
+`;
+    await fs8.writeFile(path9.join(dir, constantsPath), constants);
+    const spec = `# \u0633\u062A\u0627\u064A\u0644 ${name}
+
+## \u0661. \u0627\u0644\u0647\u0648\u064A\u0629
+\u0633\u062A\u0627\u064A\u0644 \u0623\u064F\u0646\u0634\u0626 \u062F\u0627\u062E\u0644 \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648 \u0645\u0646 \u0642\u064A\u0645 \u0645\u062E\u062A\u0627\u0631\u0629\u060C \u0644\u0627 \u0645\u0642\u0627\u0633\u0627\u064B \u0645\u0646 \u0645\u0631\u062C\u0639 \u0628\u0635\u0631\u064A.
+
+## \u0662. \u0627\u0644\u0644\u0648\u062D\u0629
+- \u062E\u0644\u0641\u064A\u0629: ${colors.paper}
+- \u062D\u0628\u0631: ${colors.ink}
+- \u0644\u0648\u0646 \u0645\u0645\u064A\u0632: ${colors.accent}
+
+## \u0663. \u0627\u0644\u0645\u0642\u0627\u0633
+${canvas.width}\xD7${canvas.height} \u0628\u0645\u0639\u062F\u0644 ${canvas.fps} \u0625\u0637\u0627\u0631\u0627\u064B \u0641\u064A \u0627\u0644\u062B\u0627\u0646\u064A\u0629.
+
+## \u0664. \u0627\u0644\u0637\u0628\u0627\u0639\u0629
+\u0645\u0642\u0627\u0633 \u0627\u0644\u0639\u0646\u0648\u0627\u0646 ${heroPx} \u0628\u0643\u0633\u0644 (${(heroPx / canvas.width).toFixed(3)} \u0645\u0646 \u0627\u0644\u0639\u0631\u0636).
+${fonts.length > 0 ? `\u0627\u0644\u062E\u0637\u0648\u0637: ${fonts.join(", ")}` : "\u0628\u0644\u0627 \u062E\u0637 \u0645\u0631\u0641\u0648\u0639 \u2014 \u064A\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0627\u0633\u062A\u0648\u062F\u064A\u0648 \u062E\u0637 \u0627\u0644\u0647\u0648\u064A\u0629."}
+
+## \u0665. \u0627\u0644\u062D\u0631\u0643\u0629
+\u0645\u062F\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0627\u0644\u062F\u0646\u064A\u0627 ${entrySec} \u062B\u0627\u0646\u064A\u0629.
+
+## \u0666. \u0627\u0644\u0635\u0648\u062A
+${sfx.length > 0 ? `\u0627\u0644\u0645\u0624\u062B\u0631\u0627\u062A: ${sfx.join(", ")}` : "\u0628\u0644\u0627 \u0645\u0624\u062B\u0631\u0627\u062A \u0645\u0631\u0641\u0648\u0639\u0629."}
+
+## \u0667. \u0645\u0627 \u0644\u0627 \u064A\u0641\u0639\u0644\u0647
+\u0644\u0627 \u064A\u0637\u0627\u0628\u0642 \u0641\u064A\u0644\u0645\u0627\u064B \u0645\u0631\u062C\u0639\u064A\u0627\u064B\u061B \u0642\u064A\u0645\u0647 \u0645\u062E\u062A\u0627\u0631\u0629 \u0644\u0627 \u0645\u0642\u0627\u0633\u0629.
+`;
+    await fs8.writeFile(path9.join(dir, specPath), spec);
+    const manifest = {
+      formatVersion: 1,
+      id,
+      name,
+      version: "1.0.0",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      style: { name: id, specPath, constantsPath },
+      canvas,
+      engine: { stagePath: "", renderPath: "", audioPath: "" },
+      mounts: [],
+      fonts,
+      assets: { sfx, brand: [], audio: [] },
+      examples: [],
+      capabilities: { canvasRenderer: true },
+      notes: "\u0623\u064F\u0646\u0634\u0626 \u0645\u0646 \u0648\u0627\u062C\u0647\u0629 \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648."
+    };
+    await fs8.writeFile(path9.join(dir, "pack.json"), `${JSON.stringify(manifest, null, 2)}
+`);
+    await mirrorPack(id);
+    const pack = await loadPack(dir);
+    const { dir: _dir, ...rest } = pack;
+    send(201, rest);
+  });
+  router2.post("/api/packs/import", async ({ body, send }) => {
+    const input = await body();
+    if (!input.sourcePath) throw new HttpError(400, "sourcePath is required");
+    try {
+      const pack = await importPack(input.sourcePath, config.packsDir);
+      await mirrorPack(pack.id);
+      const { dir, ...rest } = pack;
+      send(201, rest);
+    } catch (error) {
+      if (error instanceof PackError) {
+        send(422, { error: error.message, issues: error.issues });
+        return;
+      }
+      throw error;
+    }
+  });
+}
+
 // apps/server/src/routes/projects.ts
+import path10 from "node:path";
 var KINDS = ["voiceover", "reference", "music", "brand"];
 function registerProjectRoutes(router2) {
   router2.get("/api/projects", async ({ send }) => {
@@ -7682,7 +7786,7 @@ function registerProjectRoutes(router2) {
   router2.get("/api/projects/:id/render-plan", async ({ params, query, send }) => {
     const id = params.id ?? "";
     const project = await getProject(id);
-    const pack = await loadPack(path9.join(config.packsDir, project.packId));
+    const pack = await loadPack(path10.join(config.packsDir, project.packId));
     const mode = (query.get("mode") ?? "proof") === "full" ? "full" : "proof";
     const sheet = await readSheetOrNull(id);
     const durationSec = sheet?.scenes.at(-1)?.endSec ?? config.proofDefaultSeconds;
@@ -7690,7 +7794,7 @@ function registerProjectRoutes(router2) {
       pack,
       project,
       mode,
-      runDir: path9.join(projectDir(id), "work", "run"),
+      runDir: path10.join(projectDir(id), "work", "run"),
       projectDir: projectDir(id),
       durationSec,
       httpPort: 8791,
@@ -7730,8 +7834,8 @@ function registerSettingsRoutes(router2) {
 }
 
 // apps/server/src/routes/ai.ts
-import path10 from "node:path";
-import { promises as fs8 } from "node:fs";
+import path11 from "node:path";
+import { promises as fs9 } from "node:fs";
 function modelConfig(ctx) {
   const headerKey = ctx.req.headers["x-model-key"];
   const headerModel = ctx.req.headers["x-model-name"];
@@ -7783,9 +7887,9 @@ function registerAiRoutes(router2) {
     const transcript = await readTranscript(id);
     if (!transcript) throw new HttpError(409, "\u0641\u0631\u0651\u063A \u0627\u0644\u0635\u0648\u062A \u0623\u0648\u0644\u0627\u064B \u2014 \u0627\u0644\u0648\u0631\u0642\u0629 \u062A\u064F\u0628\u0646\u0649 \u0645\u0646 \u0643\u0644\u0645\u0627\u062A\u0647");
     const project = await getProject(id);
-    const pack = await loadPack(path10.join(config.packsDir, project.packId));
-    const constantsFile = path10.join(pack.dir, pack.style.constantsPath);
-    const constantsSource = await fs8.readFile(constantsFile, "utf8").catch(() => "");
+    const pack = await loadPack(path11.join(config.packsDir, project.packId));
+    const constantsFile = path11.join(pack.dir, pack.style.constantsPath);
+    const constantsSource = await fs9.readFile(constantsFile, "utf8").catch(() => "");
     const palette = extractPalette(constantsSource);
     const durationSec = transcript.words.at(-1)?.endSec ?? 0;
     try {
@@ -7795,7 +7899,7 @@ function registerAiRoutes(router2) {
         durationSec,
         pack,
         palette: palette.length > 0 ? palette : ["#3CA9FF", "#0078D6", "#005BA3"],
-        sfxFiles: pack.assets.sfx.map((file) => path10.basename(file))
+        sfxFiles: pack.assets.sfx.map((file) => path11.basename(file))
       });
       const saved = await writeSheet(id, sheet);
       send(200, { sheet: saved, issues: validateSheet(saved) });
@@ -7929,18 +8033,18 @@ function ensureDemoProject() {
 }
 
 // apps/server/src/packs-boot.ts
-import { promises as fs9 } from "node:fs";
-import path11 from "node:path";
+import { promises as fs10 } from "node:fs";
+import path12 from "node:path";
 async function seedBundledPacks() {
   if (config.packsDir === config.bundledPacksDir) return;
   if (!await exists(config.bundledPacksDir)) return;
-  await fs9.mkdir(config.packsDir, { recursive: true });
-  const entries = await fs9.readdir(config.bundledPacksDir, { withFileTypes: true });
+  await fs10.mkdir(config.packsDir, { recursive: true });
+  const entries = await fs10.readdir(config.bundledPacksDir, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const target = path11.join(config.packsDir, entry.name);
+    const target = path12.join(config.packsDir, entry.name);
     if (await exists(target)) continue;
-    await fs9.cp(path11.join(config.bundledPacksDir, entry.name), target, { recursive: true, dereference: true });
+    await fs10.cp(path12.join(config.bundledPacksDir, entry.name), target, { recursive: true, dereference: true });
   }
 }
 
@@ -7969,6 +8073,7 @@ async function handler(req, res) {
   query.delete("__path");
   const url = new URL(`${pathname}${query.toString() ? `?${query}` : ""}`, `http://${headerHost}`);
   await seedBundledPacks();
+  await hydratePacks();
   await ensureDemoProject();
   const matched = router.match(req.method ?? "GET", pathname);
   if (!matched) {
