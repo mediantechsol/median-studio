@@ -10,7 +10,7 @@ git clone --depth 1 https://github.com/mediantechsol/median-studio.git
 bash median-studio/termux/install.sh
 ```
 
-`install.sh` يثبّت Ubuntu داخل Termux (عبر proot)، ويضع فيه Node و Chromium و ffmpeg والخطوط العربية، ثم يثبّت اعتماديات المشروع.
+`install.sh` يثبّت Ubuntu داخل Termux (عبر proot)، ويضع فيه Node و Chromium و ffmpeg والخطوط العربية، ثم ينسخ المشروع داخل Ubuntu ويثبّت اعتمادياته. المستودع عام، فلا يحتاج حساباً ولا مفتاحاً.
 
 ## التشغيل — أمر واحد
 
