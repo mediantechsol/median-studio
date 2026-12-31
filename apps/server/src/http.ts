@@ -75,8 +75,15 @@ export class Router {
   }
 }
 
-export function createCtx(req: IncomingMessage, res: ServerResponse, url: URL, params: Record<string, string>): Ctx {
+export function createCtx(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  params: Record<string, string>,
+  preBody?: Buffer,
+): Ctx {
   const raw = async (): Promise<Buffer> => {
+    if (preBody) return preBody;
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {

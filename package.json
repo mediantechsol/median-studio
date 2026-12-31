@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Median Studio — motion-graphics reel studio driven by style packs",
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "workspaces": [
     "packages/*",
@@ -16,11 +16,13 @@
     "dev:web": "npm run dev --workspace @median/web",
     "build": "npm run build --workspace @median/web",
     "start": "npm run start --workspace @median/server",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:api": "esbuild apps/server/src/lambda.ts --bundle --platform=node --target=node22 --format=esm --outfile=api/index.mjs --external:node:* --log-level=warning"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "esbuild": "^0.24.2"
   }
 }
