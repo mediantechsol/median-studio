@@ -1,0 +1,95 @@
+/**
+ * Design tokens — the only place a raw color, radius, shadow or type size lives.
+ * Colors come from Median's visual identity: primary #3CA9FF, ramp #0A93FF,
+ * #0078D6, #005BA3, ink #000000. Nothing in a component may hardcode a value.
+ */
+@import "/fonts/plex.css";
+
+:root {
+  /* Brand ramp — Median identity */
+  --brand-400: #6cc2ff;
+  --brand-500: #3ca9ff;
+  --brand-600: #0a93ff;
+  --brand-700: #0078d6;
+  --brand-800: #005ba3;
+  --brand-900: #04406f;
+  --brand-tint: #eaf5ff;
+  --brand-tint-strong: #d6ecff;
+
+  /* Neutral ramp */
+  --ink-900: #0a0f14;
+  --ink-800: #17212b;
+  --ink-700: #2c3945;
+  --ink-600: #47586a;
+  --ink-500: #63758a;
+  --ink-400: #8b9aab;
+  --ink-300: #b7c2cf;
+  --ink-200: #dbe3ec;
+  --ink-100: #eef2f7;
+  --ink-50: #f6f8fb;
+
+  /* Semantic */
+  --canvas: #f4f7fa;
+  --surface: #ffffff;
+  --surface-muted: #fafcfe;
+  --line: #e3e9ef;
+  --line-strong: #cfd9e3;
+  --success-500: #0f9d6e;
+  --success-tint: #e6f7f1;
+  --warning-500: #b8720a;
+  --warning-tint: #fdf3e3;
+  --danger-500: #c93b3b;
+  --danger-tint: #fdeaea;
+
+  /* Text */
+  --text-strong: var(--ink-900);
+  --text: var(--ink-700);
+  --text-muted: var(--ink-500);
+  --text-inverse: #ffffff;
+
+  /* Typography */
+  --font-ui: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-26: 26px;
+  --fs-34: 34px;
+  --lh-tight: 1.25;
+  --lh-body: 1.6;
+
+  /* Space — 4px rhythm */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-14: 56px;
+
+  /* Shape */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgba(10, 15, 20, 0.05), 0 1px 3px rgba(10, 15, 20, 0.04);
+  --shadow-2: 0 10px 28px rgba(10, 15, 20, 0.08), 0 2px 6px rgba(10, 15, 20, 0.04);
+  --shadow-focus: 0 0 0 3px rgba(60, 169, 255, 0.28);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+
+  /* Layout */
+  --sidebar-w: 264px;
+  --content-max: 1120px;
+}
