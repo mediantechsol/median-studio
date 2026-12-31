@@ -1813,12 +1813,6 @@ function validateSceneCode(code) {
   }
   return { ok: issues.length === 0, issues };
 }
-function durationFromCode(code) {
-  const matches = [...code.matchAll(/window\.__duration\s*=\s*([0-9.]+)/g)];
-  const last = matches.at(-1);
-  const value = last ? Number(last[1]) : 0;
-  return Number.isFinite(value) && value > 0 ? value : 0;
-}
 function stripFence(text) {
   const fenced = /```(?:js|javascript)?\s*\n([\s\S]*?)```/.exec(text);
   if (fenced?.[1]) return fenced[1].trim();
@@ -1849,34 +1843,6 @@ async function generate(apiKey, model, prompt, temperature) {
   if (!text.trim()) throw new ModelError("\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0623\u0639\u0627\u062F \u0625\u062C\u0627\u0628\u0629 \u0641\u0627\u0631\u063A\u0629");
   return text;
 }
-var endOfSheet = (sheet) => sheet.scenes.reduce((last, scene) => Math.max(last, scene.endSec), 0);
-function promptFor(input) {
-  const scenes = input.sheet.scenes.map(
-    (scene) => `#${scene.index} ${scene.startSec.toFixed(2)}\u2013${scene.endSec.toFixed(2)}s | \u0646\u0635: ${JSON.stringify(scene.onScreenText)} | \u0641\u0643\u0631\u0629: ${scene.idea.object} / ${scene.idea.action} / ${scene.idea.result} | \u0639\u0646\u0627\u0635\u0631: ${scene.elements.map((el) => el.name).join(", ") || "\u0627\u062E\u062A\u0631\u0647\u0627"} | \u0627\u0646\u062A\u0642\u0627\u0644: ${scene.transition} | \u0644\u0648\u0646: ${scene.accentColor}`
-  ).join("\n");
-  return `${SYSTEM}
-
-## \u0627\u0644\u062D\u0632\u0645\u0629
-\u0627\u0644\u0645\u0642\u0627\u0633: ${input.canvas.width}\xD7${input.canvas.height} \u0639\u0646\u062F ${input.canvas.fps} \u0625\u0637\u0627\u0631\u0627\u064B.
-
-### \u0645\u0648\u0627\u0635\u0641\u0629 \u0627\u0644\u0633\u062A\u0627\u064A\u0644
-${input.specSource.slice(0, 12e3)}
-
-### \u062B\u0648\u0627\u0628\u062A \u0627\u0644\u062D\u0632\u0645\u0629 (window.STYLE / BRAND / SCENE_CFG)
-\`\`\`js
-${input.constantsSource.slice(0, 24e3)}
-\`\`\`
-${input.motionLibSource ? `
-### \u0645\u0643\u062A\u0628\u0629 \u0627\u0644\u062D\u0631\u0643\u0629 \u0627\u0644\u0645\u062A\u0627\u062D\u0629
-\`\`\`js
-${input.motionLibSource.slice(0, 12e3)}
-\`\`\`
-` : ""}
-## \u0648\u0631\u0642\u0629 \u0627\u0644\u0625\u062E\u0631\u0627\u062C (${input.sheet.scenes.length} \u0645\u0634\u0647\u062F\u0627\u064B\u060C \u062A\u0646\u062A\u0647\u064A \u0639\u0646\u062F ${endOfSheet(input.sheet).toFixed(2)}s)
-${scenes}
-
-\u0627\u0643\u062A\u0628 scenes.js \u0627\u0644\u0622\u0646.`;
-}
 var ARCHETYPES = [
   "full-bleed-type",
   "split-screen",
@@ -1903,6 +1869,57 @@ var PLAN_SYSTEM = [
   "- \u0627\u0644\u0646\u0645\u0637 \u0645\u0646 \u0647\u0630\u0647 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u062D\u0635\u0631\u0627\u064B: " + ARCHETYPES.join(", ") + ".",
   "\u0623\u0639\u0650\u062F JSON \u0641\u0642\u0637."
 ].join("\n");
+async function planScenes(config2, input) {
+  const lines = [...input.sheet.scenes].sort((a2, b3) => a2.index - b3.index).map(
+    (scene) => `#${scene.index} ${scene.startSec.toFixed(2)}\u2013${scene.endSec.toFixed(2)}s | ${JSON.stringify(scene.onScreenText)} | ${scene.idea.object} / ${scene.idea.action} / ${scene.idea.result} | \u0639\u0646\u0627\u0635\u0631 \u0645\u0642\u062A\u0631\u062D\u0629: ${scene.elements.map((el) => el.name).join(", ") || "\u2014"}`
+  ).join("\n");
+  const prompt = `${PLAN_SYSTEM}
+
+## \u0627\u0644\u062D\u0632\u0645\u0629
+${input.specSource.slice(0, 4e3)}
+
+## \u0627\u0644\u0645\u0634\u0627\u0647\u062F
+${lines}
+
+\u0623\u0639\u0650\u062F: {"scenes":[{"index":1,"archetype":"...","camera":"...","transition":"...","assets":["..."],"sfx":null}]}`;
+  const text = stripFence(await generate(config2.apiKey, config2.model, prompt, 0.6));
+  const parsed = JSON.parse(text);
+  const seen = /* @__PURE__ */ new Set();
+  const startOf = (index) => input.sheet.scenes.find((scene) => scene.index === index)?.startSec ?? 0;
+  const scenes = (parsed.scenes ?? []).map((item) => {
+    seen.add(Number(item.index));
+    return {
+      index: Number(item.index),
+      startSec: startOf(Number(item.index)),
+      archetype: ARCHETYPES.includes(item.archetype) ? item.archetype : "depth-push",
+      camera: String(item.camera ?? "push in"),
+      transition: String(item.transition ?? "cut"),
+      assets: Array.isArray(item.assets) && item.assets.length > 0 ? item.assets.map((asset) => {
+        const value = typeof asset === "string" ? { name: asset, status: "code" } : asset;
+        const raw = String(value.name ?? "");
+        const declared = String(value.status ?? "").toLowerCase();
+        const status = declared === "ready" || declared === "needed" ? declared : /^\s*ready\s*:/i.test(raw) ? "ready" : /^\s*needed\s*:/i.test(raw) ? "needed" : "code";
+        return { name: raw.replace(/^\s*(code|ready|needed)\s*:\s*/i, "").trim(), status };
+      }) : [{ name: "\u0634\u0643\u0644 \u0647\u0646\u062F\u0633\u064A", status: "code" }],
+      sfx: item.sfx ? String(item.sfx) : null
+    };
+  });
+  for (const scene of input.sheet.scenes) {
+    if (!seen.has(scene.index)) {
+      scenes.push({ index: scene.index, startSec: scene.startSec, archetype: "depth-push", camera: "slow push in", transition: scene.transition.out, assets: [{ name: "\u0634\u0643\u0644 \u0647\u0646\u062F\u0633\u064A", status: "code" }], sfx: null });
+    }
+  }
+  scenes.sort((a2, b3) => a2.index - b3.index);
+  for (let i = 1; i < scenes.length; i += 1) {
+    const current = scenes[i];
+    const previous = scenes[i - 1];
+    if (!current || !previous || current.archetype !== previous.archetype) continue;
+    const used = new Set(scenes.map((item) => item.archetype));
+    const replacement = ARCHETYPES.find((candidate) => !used.has(candidate) && candidate !== previous.archetype) ?? ARCHETYPES.find((candidate) => candidate !== previous.archetype) ?? "depth-push";
+    current.archetype = replacement;
+  }
+  return { scenes };
+}
 var SCENE_BLOCK_SYSTEM = [
   "\u0623\u0646\u062A \u0645\u062E\u0631\u062C \u0645\u0648\u0634\u0646 \u062C\u0631\u0627\u0641\u064A\u0643\u0633 \u062A\u0646\u0641\u064A\u0630\u064A \u0641\u064A \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648.",
   "\u062A\u0643\u062A\u0628 \u0645\u0634\u0647\u062F\u0627\u064B \u0648\u0627\u062D\u062F\u0627\u064B \u0641\u0642\u0637 \u0643\u062F\u0627\u0644\u0629 JS \u0645\u0633\u062A\u0642\u0644\u0629 \u062A\u064F\u0636\u0627\u0641 \u0625\u0644\u0649 \u062E\u0637 \u0632\u0645\u0646\u064A \u0645\u0648\u062C\u0648\u062F.",
@@ -1919,25 +1936,88 @@ var SCENE_BLOCK_SYSTEM = [
   "",
   "\u0623\u0639\u0650\u062F \u0627\u0644\u0643\u0648\u062F \u0641\u0642\u0637 \u062F\u0627\u062E\u0644 \u0643\u062A\u0644\u0629 \u0648\u0627\u062D\u062F\u0629 \u062A\u0628\u062F\u0623 \u0628\u0640 js."
 ].join("\n");
-async function writeSceneCode(config2, input) {
-  const prompt = promptFor(input);
-  let code = stripFence(await generate(config2.apiKey, config2.model, prompt, 0.7));
-  let check = validateSceneCode(code);
-  if (!check.ok) {
-    const repair = `${prompt}
+function constantKeys(source) {
+  const paths = /* @__PURE__ */ new Set();
+  for (const match of source.matchAll(/([A-Za-z_$][\w$]*)\s*:\s*\{/g)) if (match[1]) paths.add(match[1]);
+  for (const match of source.matchAll(/([A-Za-z_$][\w$]*)\s*:\s*(-?[0-9.]+)/g)) if (match[1]) paths.add(match[1]);
+  return [...paths].slice(0, 120).join(", ");
+}
+function blockPrompt(input, sceneIndex, neighbours, plan) {
+  const scene = input.sheet.scenes.find((candidate) => candidate.index === sceneIndex);
+  if (!scene) throw new ModelError(`\u0627\u0644\u0645\u0634\u0647\u062F ${sceneIndex} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F`);
+  return `${SCENE_BLOCK_SYSTEM}
+
+## \u0627\u0644\u062D\u0632\u0645\u0629
+\u0627\u0644\u0645\u0642\u0627\u0633 ${input.canvas.width}\xD7${input.canvas.height} \u0639\u0646\u062F ${input.canvas.fps} \u0625\u0637\u0627\u0631\u0627\u064B.
+### \u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u062B\u0648\u0627\u0628\u062A \u0627\u0644\u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u0639\u0644\u0627\u064B (\u0644\u0627 \u062A\u062E\u062A\u0631\u0639 \u063A\u064A\u0631\u0647\u0627)
+${constantKeys(input.constantsSource)}
+
+### \u0627\u0644\u062B\u0648\u0627\u0628\u062A
+\`\`\`js
+${input.constantsSource.slice(0, 18e3)}
+\`\`\`
+${input.motionLibSource ? `### \u0623\u0645\u062B\u0644\u0629 \u0645\u0646 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u062D\u0632\u0645\u0629 \u0646\u0641\u0633\u0647\u0627
+\`\`\`js
+${input.motionLibSource.slice(0, 8e3)}
+\`\`\`
+` : ""}
+## \u0627\u0644\u0645\u0634\u0647\u062F \u0627\u0644\u0645\u0637\u0644\u0648\u0628
+\u0631\u0642\u0645\u0647 ${scene.index} \xB7 \u0645\u0646 ${scene.startSec.toFixed(2)} \u0625\u0644\u0649 ${scene.endSec.toFixed(2)} (${(scene.endSec - scene.startSec).toFixed(2)} \u062B\u0627\u0646\u064A\u0629)
+\u0627\u0644\u0646\u0635: ${JSON.stringify(scene.onScreenText)}
+\u0627\u0644\u0641\u0643\u0631\u0629: ${scene.idea.object} / ${scene.idea.action} / ${scene.idea.result}
+\u0627\u0644\u0639\u0646\u0627\u0635\u0631: ${scene.elements.map((el) => el.name).join(", ") || "\u0627\u062E\u062A\u0631\u0647\u0627 \u0628\u0646\u0641\u0633\u0643"}
+\u0627\u0644\u0627\u0646\u062A\u0642\u0627\u0644 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0644\u0644\u062E\u0631\u0648\u062C: ${scene.transition}
+\u0627\u0644\u0644\u0648\u0646: ${scene.accentColor}
+\u0627\u0644\u0643\u0644\u0645\u0627\u062A \u0628\u062A\u0648\u0642\u064A\u062A\u0647\u0627: ${JSON.stringify(scene.words?.slice(0, 40) ?? [])}
+
+## \u062C\u064A\u0631\u0627\u0646\u0647 (\u0644\u062A\u062E\u062A\u0644\u0641 \u0627\u0644\u062A\u0631\u0643\u064A\u0628\u0629 \u0639\u0646\u0647\u0645)
+${neighbours}
+${plan ? `
+## \u062A\u0639\u064A\u064A\u0646 \u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0647\u062F (\u0645\u0644\u0632\u0645)
+- \u0627\u0644\u0646\u0645\u0637 \u0627\u0644\u0628\u0635\u0631\u064A: ${plan.archetype}
+- \u0627\u0644\u0643\u0627\u0645\u064A\u0631\u0627: ${plan.camera}
+- \u0627\u0644\u0627\u0646\u062A\u0642\u0627\u0644 \u0644\u0644\u062E\u0631\u0648\u062C: ${plan.transition}
+- \u062C\u0631\u062F \u0623\u0635\u0648\u0644 \u0627\u0644\u0645\u0634\u0647\u062F: ${plan.assets.map((asset) => `${asset.name} (${asset.status})`).join(", ")}
+  \u0643\u0644 \u0623\u0635\u0644 \u062D\u0627\u0644\u062A\u0647 code \u064A\u064F\u0631\u0633\u0645 \u0628\u064A\u062F\u0643 (SVG \u0623\u0648 \u0623\u0634\u0643\u0627\u0644 CSS) \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0647\u062F \u0648\u064A\u064F\u0633\u0645\u0651\u0649 \u0641\u064A \u0627\u0644\u0643\u0648\u062F \u0628\u0627\u0633\u0645\u0647 \u0623\u0639\u0644\u0627\u0647.
+  \u0627\u0644\u0623\u0635\u0644 \u062D\u0627\u0644\u062A\u0647 ready \u064A\u064F\u0642\u0631\u0623 \u0645\u0646 \u0627\u0644\u062D\u0632\u0645\u0629 \u0625\u0646 \u0644\u0632\u0645. \u0644\u0627 \u0634\u064A\u0621 \u064A\u064F\u062A\u0631\u0643 \u0646\u0627\u0626\u0628\u0627\u064B.
+- \u0643\u0631\u062A \u0623\u0648 \u0625\u0637\u0627\u0631 \u0641\u0627\u0631\u063A \u0628\u0644\u0627 \u0639\u0646\u0635\u0631 = \u0639\u064A\u0628 \u0645\u0631\u0641\u0648\u0636.
+${plan.sfx ? `- \u0645\u0624\u062B\u0631 \u0635\u0648\u062A\u064A \u0645\u0642\u062A\u0631\u062D (\u0644\u0627 \u062A\u0634\u063A\u0651\u0644\u0647\u060C \u0641\u0642\u0637 \u0627\u0630\u0643\u0631\u0647 \u0641\u064A \u062A\u0639\u0644\u064A\u0642): ${plan.sfx}` : ""}
+` : ""}
+
+\u0627\u0643\u062A\u0628 window.__SCENE_${scene.index} \u0627\u0644\u0622\u0646.`;
+}
+function normalizeBlock(text, index) {
+  const clean = text.replace(/^\s*```[a-zA-Z]*\s*$/gm, "").replace(/```[a-zA-Z]*/g, "").replace(/^\s*js\s*$/gm, "").trim();
+  const marker = new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`);
+  const at = clean.search(marker);
+  const out = at > 0 ? clean.slice(at) : clean;
+  const next = /\n\s*window\.__SCENE_\d+\s*=/.exec(out.slice(1));
+  let body = (next ? out.slice(0, next.index + 1) : out).trim();
+  body = body.replace(/(\n\s*\}\)\s*\(\s*\)\s*;?\s*)+$/g, "").trim();
+  if (!body.endsWith("};") && !body.endsWith("}")) body += "\n};";
+  return body;
+}
+async function writeSceneBlock(config2, input, index, plan, neighbours) {
+  return sceneBlock(config2, input, index, neighbours, plan);
+}
+async function sceneBlock(config2, input, index, neighbours, plan, repairNote) {
+  const base = blockPrompt(input, index, neighbours, plan);
+  const prompt = repairNote ? `${base}
 
 ## \u0645\u062D\u0627\u0648\u0644\u062A\u0643 \u0627\u0644\u0633\u0627\u0628\u0642\u0629 \u0631\u064F\u0641\u0636\u062A
-${check.issues.map((issue) => `- ${issue}`).join("\n")}
-\u0623\u0639\u0650\u062F \u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0645\u0644\u0641 \u0643\u0627\u0645\u0644\u0627\u064B \u0628\u0644\u0627 \u062A\u0643\u0631\u0627\u0631 \u0627\u0644\u062E\u0637\u0623.
-
-\`\`\`js
-${code.slice(0, 2e4)}
-\`\`\``;
-    code = stripFence(await generate(config2.apiKey, config2.model, repair, 0.3));
-    check = validateSceneCode(code);
+${repairNote}
+\u0623\u0639\u0650\u062F \u0627\u0644\u0643\u062A\u0644\u0629 \u0643\u0627\u0645\u0644\u0629 \u0645\u0639 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u062D\u0631\u0641\u064A\u0627\u064B.` : base;
+  const text = normalizeBlock(await generate(config2.apiKey, config2.model, prompt, repairNote ? 0.4 : 0.9), index);
+  if (!new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`).test(text)) {
+    throw new ModelError(`\u0643\u062A\u0644\u0629 \u0627\u0644\u0645\u0634\u0647\u062F ${index} \u0644\u0627 \u062A\u0639\u0631\u0651\u0641 \u062F\u0627\u0644\u062A\u0647\u0627`);
   }
-  if (!check.ok) throw new ModelError(`\u0643\u0648\u062F \u0627\u0644\u0645\u0634\u0627\u0647\u062F \u0644\u0645 \u064A\u062C\u062A\u0632 \u0627\u0644\u0641\u062D\u0635: ${check.issues.join("\u061B ")}`);
-  return { code, durationSec: durationFromCode(code) };
+  try {
+    new Function(text);
+  } catch (error) {
+    const tail = text.slice(-120).replace(/\s+/g, " ");
+    throw new ModelError(`\u0643\u062A\u0644\u0629 \u0627\u0644\u0645\u0634\u0647\u062F ${index} \u0641\u064A\u0647\u0627 \u062E\u0637\u0623 \u0646\u062D\u0648\u064A: ${error instanceof Error ? error.message : String(error)} | \u0646\u0647\u0627\u064A\u0629 \u0627\u0644\u0643\u062A\u0644\u0629: ${tail}`);
+  }
+  return text;
 }
 
 // apps/server/src/config.ts
@@ -8192,6 +8272,20 @@ async function publishedUrl(renderId) {
   const payload = await response.json();
   return payload.download_url ?? null;
 }
+async function sceneInput(project, sheet) {
+  const pack = await loadPack(path12.join(config.packsDir, project.packId));
+  const read = async (relative) => {
+    const bytes = await fs10.readFile(path12.join(config.packsDir, project.packId, relative)).catch(() => null);
+    return bytes ? bytes.toString("utf8") : "";
+  };
+  return {
+    sheet,
+    specSource: await read(pack.style.specPath),
+    constantsSource: await read(pack.style.constantsPath),
+    motionLibSource: pack.engine.motionLibPath ? await read(pack.engine.motionLibPath) : void 0,
+    canvas: project.canvas
+  };
+}
 function registerWorkerRoutes(router2) {
   router2.post("/api/projects/:id/render", async (ctx) => {
     const { params, send } = ctx;
@@ -8201,31 +8295,16 @@ function registerWorkerRoutes(router2) {
     const sheet = await readSheet(id);
     const source = await readSource(id, "voiceover");
     if (!source) throw new HttpError(409, "\u0627\u0631\u0641\u0639 \u0627\u0644\u062A\u0639\u0644\u064A\u0642 \u0627\u0644\u0635\u0648\u062A\u064A \u0623\u0648\u0644\u0627\u064B");
-    const pack = await loadPack(path12.join(config.packsDir, project.packId));
-    const read = async (relative) => {
-      const bytes = await fs10.readFile(path12.join(config.packsDir, project.packId, relative)).catch(() => null);
-      return bytes ? bytes.toString("utf8") : "";
-    };
-    const model = modelConfig2(ctx);
-    const scenes = await writeSceneCode(model, {
-      sheet,
-      specSource: await read(pack.style.specPath),
-      constantsSource: `${await read(pack.style.constantsPath)}
-${await read("engine/scenes.constants.js")}`,
-      motionLibSource: pack.engine.motionLibPath ? await read(pack.engine.motionLibPath) : void 0,
-      canvas: project.canvas
-    });
-    const check = validateSceneCode(scenes.code);
-    if (!check.ok) throw new HttpError(422, `\u0643\u0648\u062F \u0627\u0644\u0645\u0634\u0627\u0647\u062F \u0644\u0645 \u064A\u062C\u062A\u0632 \u0627\u0644\u0641\u062D\u0635: ${check.issues.join("\u061B ")}`);
+    const endSec = sheet.scenes.reduce((last, scene) => Math.max(last, scene.endSec), 0);
     const renderId = randomUUID3();
     const audioUrl = `${process.env.PUBLIC_ORIGIN ?? "https://median-studio-sepia.vercel.app"}/api/projects/${id}/source/voiceover`;
     const row = {
       render_id: renderId,
       project_id: id,
       status: "queued",
-      scenes_code: scenes.code,
+      scenes_code: null,
       path: null,
-      duration_sec: scenes.durationSec,
+      duration_sec: endSec,
       bytes: null,
       log: null,
       created_at: (/* @__PURE__ */ new Date()).toISOString(),
@@ -8243,10 +8322,11 @@ ${await read("engine/scenes.constants.js")}`,
         event_type: "render-reel",
         client_payload: {
           renderId,
+          projectId: id,
           packId: project.packId,
-          scenesCode: scenes.code,
+          studioOrigin: process.env.PUBLIC_ORIGIN ?? "https://median-studio-sepia.vercel.app",
           audioUrl,
-          durationSec: scenes.durationSec,
+          durationSec: endSec,
           width: project.canvas.width,
           height: project.canvas.height,
           fps: project.canvas.fps
@@ -8258,7 +8338,33 @@ ${await read("engine/scenes.constants.js")}`,
       await dbPutRender({ ...row, status: "failed", log: `dispatch ${dispatch.status}: ${detail.slice(0, 400)}` });
       throw new HttpError(502, `\u062A\u0639\u0630\u0651\u0631 \u0625\u0637\u0644\u0627\u0642 \u0627\u0644\u0639\u0627\u0645\u0644: ${dispatch.status}`);
     }
-    send(201, { renderId, status: "queued", durationSec: scenes.durationSec });
+    send(201, { renderId, status: "queued", durationSec: endSec });
+  });
+  router2.post("/api/projects/:id/plan", async (ctx) => {
+    const { params, send } = ctx;
+    const id = params.id ?? "";
+    const project = await getProject(id);
+    const sheet = await readSheet(id);
+    const input = await sceneInput(project, sheet);
+    const plan = await planScenes(modelConfig2(ctx), input);
+    send(200, plan);
+  });
+  router2.post("/api/projects/:id/scene", async (ctx) => {
+    const { params, body, send } = ctx;
+    const id = params.id ?? "";
+    const request = await body();
+    const index = Number(request.index ?? 0);
+    if (!Number.isFinite(index) || index <= 0) throw new HttpError(400, "index \u0645\u0637\u0644\u0648\u0628");
+    if (!request.plan) throw new HttpError(400, "plan \u0645\u0637\u0644\u0648\u0628");
+    const project = await getProject(id);
+    const sheet = await readSheet(id);
+    const input = await sceneInput(project, sheet);
+    const code = await writeSceneBlock(modelConfig2(ctx), input, index, request.plan, request.neighbours ?? "");
+    const check = validateSceneCode(`(function(){const tl=gsap.timeline();window.__tl=tl;
+${code}
+window.__seek=function(){};window.__duration=1;window.__ready=true;})();`);
+    if (!check.ok) throw new HttpError(422, check.issues.join("\u061B "));
+    send(200, { index, code });
   });
   router2.get("/api/projects/:id/renders", async ({ params, send }) => {
     const id = params.id ?? "";

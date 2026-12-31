@@ -209,6 +209,8 @@ export interface PlannedAsset {
 
 export interface ScenePlanItem {
   index: number;
+  /** Absolute start of the scene on the film's timeline. */
+  startSec?: number;
   archetype: string;
   camera: string;
   transition: string;
@@ -252,10 +254,13 @@ export async function planScenes(
   const text = stripFence(await generate(config.apiKey, config.model, prompt, 0.6));
   const parsed = JSON.parse(text) as ScenePlan;
   const seen = new Set<number>();
+  const startOf = (index: number): number =>
+    input.sheet.scenes.find((scene) => scene.index === index)?.startSec ?? 0;
   const scenes = (parsed.scenes ?? []).map((item) => {
     seen.add(Number(item.index));
     return {
       index: Number(item.index),
+      startSec: startOf(Number(item.index)),
       archetype: ARCHETYPES.includes(item.archetype as (typeof ARCHETYPES)[number]) ? item.archetype : "depth-push",
       camera: String(item.camera ?? "push in"),
       transition: String(item.transition ?? "cut"),
@@ -284,7 +289,7 @@ export async function planScenes(
   // Any scene the planner skipped still needs an assignment.
   for (const scene of input.sheet.scenes) {
     if (!seen.has(scene.index)) {
-      scenes.push({ index: scene.index, archetype: "depth-push", camera: "slow push in", transition: scene.transition.out, assets: [{ name: "شكل هندسي", status: "code" }], sfx: null });
+      scenes.push({ index: scene.index, startSec: scene.startSec, archetype: "depth-push", camera: "slow push in", transition: scene.transition.out, assets: [{ name: "شكل هندسي", status: "code" }], sfx: null });
     }
   }
   // No two neighbouring scenes may share a pattern; the planner's repeats are
@@ -390,6 +395,20 @@ function normalizeBlock(text: string, index: number): string {
   body = body.replace(/(\n\s*\}\)\s*\(\s*\)\s*;?\s*)+$/g, "").trim();
   if (!body.endsWith("};") && !body.endsWith("}")) body += "\n};";
   return body;
+}
+
+/**
+ * Writes one scene block on its own. The CI worker calls this per scene so the
+ * studio's function stays inside its request limit while the film is generated.
+ */
+export async function writeSceneBlock(
+  config: { apiKey: string; model: string },
+  input: SceneCodeInput,
+  index: number,
+  plan: ScenePlanItem,
+  neighbours: string,
+): Promise<string> {
+  return sceneBlock(config, input, index, neighbours, plan);
 }
 
 /** Generates one scene block; a per-scene pass keeps compositions from collapsing into one pattern. */

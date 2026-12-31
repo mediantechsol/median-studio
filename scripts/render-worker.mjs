@@ -14,8 +14,10 @@ import puppeteer from "puppeteer-core";
 const payload = JSON.parse(process.env.PAYLOAD ?? "{}");
 const {
   renderId,
+  projectId,
   packId,
-  scenesCode,
+  studioOrigin,
+  scenesCode: providedScenes,
   audioUrl,
   width = 1080,
   height = 1920,
@@ -25,9 +27,62 @@ const {
   durationSec = 0,
 } = payload;
 
-if (!renderId || !packId || !scenesCode) {
-  console.error("payload missing renderId/packId/scenesCode");
+if (!renderId || !packId || (!providedScenes && !projectId)) {
+  console.error("payload missing renderId/packId and either scenesCode or projectId");
   process.exit(2);
+}
+
+/**
+ * The film's scene code. When the dispatch carries it, use it. Otherwise ask
+ * the studio scene by scene: the generation is the slow part, and the studio's
+ * function cannot hold a request open for a whole film.
+ */
+async function buildScenes() {
+  if (providedScenes) return providedScenes;
+  const origin = studioOrigin ?? "https://median-studio-sepia.vercel.app";
+  const planResponse = await fetch(`${origin}/api/projects/${projectId}/plan`, { method: "POST" });
+  if (!planResponse.ok) throw new Error(`plan failed: ${planResponse.status} ${await planResponse.text()}`);
+  const plan = await planResponse.json();
+  const blocks = [];
+  const failed = [];
+  for (const item of plan.scenes) {
+    const neighbours = plan.scenes
+      .filter((other) => other.index !== item.index && Math.abs(other.index - item.index) === 1)
+      .map((other) => `#${other.index}: ${other.archetype}`)
+      .join(" | ");
+    const response = await fetch(`${origin}/api/projects/${projectId}/scene`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ index: item.index, plan: item, neighbours }),
+    });
+    if (!response.ok) {
+      failed.push(`${item.index}: ${await response.text()}`);
+      continue;
+    }
+    const { code } = await response.json();
+    blocks.push(code);
+    console.log("scene", item.index, "written");
+  }
+  if (failed.length > 0) throw new Error(`scenes failed: ${failed.join(" ; ")}`);
+  const end = payload.durationSec;
+  const starts = Object.fromEntries(plan.scenes.map((item) => [item.index, Number(item.startSec ?? 0)]));
+  return [
+    "(function () {",
+    '  "use strict";',
+    "  const tl = gsap.timeline({ paused: true });",
+    "  window.__tl = tl;",
+    ...blocks,
+    `  const starts = ${JSON.stringify(starts)};`,
+    "  Object.keys(starts).forEach(function (key) {",
+    '    const fn = window["__SCENE_" + key];',
+    '    if (typeof fn === "function") { try { fn(tl, starts[key], window.STYLE || {}, window.BRAND || {}); } catch (error) { console.warn("scene " + key + " failed", error); } }',
+    "  });",
+    "  window.__seek = function (t) { tl.time(t, false); };",
+    `  window.__duration = ${Number(end) || 1};`,
+    "  window.__ready = true;",
+    "  tl.time(0, false);",
+    "})();",
+  ].join("\n");
 }
 
 const repo = process.cwd();
@@ -39,6 +94,7 @@ await fs.mkdir(framesDir, { recursive: true });
 
 // Each pack's stage loads its own scene file by a relative path. Read the page,
 // find that script, and put the AI's file exactly where the stage expects it.
+const scenesCode = await buildScenes();
 const stageHtml = await fs.readFile(path.join(packDir, "engine", "page.html"), "utf8");
 const scripts = [...stageHtml.matchAll(/<script[^>]+src="([^"]+)"/g)].map((match) => match[1]);
 const sceneScript = scripts.find((src) => /scenes?\.js$|scene.*\.js$/i.test(src) && !/lib\//.test(src));

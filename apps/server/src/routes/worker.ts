@@ -11,7 +11,7 @@ import type { Router } from "../http.js";
 import { HttpError } from "../http.js";
 import { readSheet, getProject, readSource } from "../store.js";
 import { dbEnabled, dbListRenders, dbPutRender, type RenderRow } from "../db.js";
-import { writeSceneCode, validateSceneCode } from "@median/engine";
+import { writeSceneBlock, validateSceneCode, planScenes, type ScenePlan, type ScenePlanItem } from "@median/engine";
 import { loadPack } from "@median/engine";
 import { config } from "../config.js";
 import path from "node:path";
@@ -46,6 +46,22 @@ async function publishedUrl(renderId: string): Promise<string | null> {
   return payload.download_url ?? null;
 }
 
+/** The sheet, the pack's measured values and the canvas a scene is written against. */
+async function sceneInput(project: { id: string; packId: string; canvas: { width: number; height: number; fps: number } }, sheet: Awaited<ReturnType<typeof readSheet>>) {
+  const pack = await loadPack(path.join(config.packsDir, project.packId));
+  const read = async (relative: string): Promise<string> => {
+    const bytes = await fs.readFile(path.join(config.packsDir, project.packId, relative)).catch(() => null);
+    return bytes ? bytes.toString("utf8") : "";
+  };
+  return {
+    sheet,
+    specSource: await read(pack.style.specPath),
+    constantsSource: await read(pack.style.constantsPath),
+    motionLibSource: pack.engine.motionLibPath ? await read(pack.engine.motionLibPath) : undefined,
+    canvas: project.canvas,
+  };
+}
+
 export function registerWorkerRoutes(router: Router): void {
   /** Starts a full render: AI scene code, then the worker job. */
   router.post("/api/projects/:id/render", async (ctx) => {
@@ -57,22 +73,8 @@ export function registerWorkerRoutes(router: Router): void {
     const source = await readSource(id, "voiceover");
     if (!source) throw new HttpError(409, "ارفع التعليق الصوتي أولاً");
 
-    const pack = await loadPack(path.join(config.packsDir, project.packId));
-    const read = async (relative: string): Promise<string> => {
-      const bytes = await fs.readFile(path.join(config.packsDir, project.packId, relative)).catch(() => null);
-      return bytes ? bytes.toString("utf8") : "";
-    };
-    const model = modelConfig(ctx);
-
-    const scenes = await writeSceneCode(model, {
-      sheet,
-      specSource: await read(pack.style.specPath),
-      constantsSource: `${await read(pack.style.constantsPath)}\n${await read("engine/scenes.constants.js")}`,
-      motionLibSource: pack.engine.motionLibPath ? await read(pack.engine.motionLibPath) : undefined,
-      canvas: project.canvas,
-    });
-    const check = validateSceneCode(scenes.code);
-    if (!check.ok) throw new HttpError(422, `كود المشاهد لم يجتز الفحص: ${check.issues.join("؛ ")}`);
+    const endSec = sheet.scenes.reduce((last, scene) => Math.max(last, scene.endSec), 0);
+    void modelConfig; // the worker holds the key; this route only queues the job
 
     const renderId = randomUUID();
     const audioUrl = `${process.env.PUBLIC_ORIGIN ?? "https://median-studio-sepia.vercel.app"}/api/projects/${id}/source/voiceover`;
@@ -80,9 +82,9 @@ export function registerWorkerRoutes(router: Router): void {
       render_id: renderId,
       project_id: id,
       status: "queued",
-      scenes_code: scenes.code,
+      scenes_code: null,
       path: null,
-      duration_sec: scenes.durationSec,
+      duration_sec: endSec,
       bytes: null,
       log: null,
       created_at: new Date().toISOString(),
@@ -101,10 +103,11 @@ export function registerWorkerRoutes(router: Router): void {
         event_type: "render-reel",
         client_payload: {
           renderId,
+          projectId: id,
           packId: project.packId,
-          scenesCode: scenes.code,
+          studioOrigin: process.env.PUBLIC_ORIGIN ?? "https://median-studio-sepia.vercel.app",
           audioUrl,
-          durationSec: scenes.durationSec,
+          durationSec: endSec,
           width: project.canvas.width,
           height: project.canvas.height,
           fps: project.canvas.fps,
@@ -117,7 +120,40 @@ export function registerWorkerRoutes(router: Router): void {
       throw new HttpError(502, `تعذّر إطلاق العامل: ${dispatch.status}`);
     }
 
-    send(201, { renderId, status: "queued", durationSec: scenes.durationSec });
+    send(201, { renderId, status: "queued", durationSec: endSec });
+  });
+
+  /** The film's shot list: archetype and asset inventory per scene. */
+  router.post("/api/projects/:id/plan", async (ctx) => {
+    const { params, send } = ctx;
+    const id = params.id ?? "";
+    const project = await getProject(id);
+    const sheet = await readSheet(id);
+    const input = await sceneInput(project, sheet);
+    const plan = await planScenes(modelConfig(ctx), input);
+    send(200, plan);
+  });
+
+  /**
+   * One chunk of scene code. The CI worker asks for chunks so a full film can be
+   * generated without any single request running past the function's limit.
+   */
+  router.post("/api/projects/:id/scene", async (ctx) => {
+    const { params, body, send } = ctx;
+    const id = params.id ?? "";
+    const request = await body<{ index?: number; plan?: ScenePlanItem; neighbours?: string }>();
+    const index = Number(request.index ?? 0);
+    if (!Number.isFinite(index) || index <= 0) throw new HttpError(400, "index مطلوب");
+    if (!request.plan) throw new HttpError(400, "plan مطلوب");
+    const project = await getProject(id);
+    const sheet = await readSheet(id);
+    const input = await sceneInput(project, sheet);
+    const code = await writeSceneBlock(modelConfig(ctx), input, index, request.plan, request.neighbours ?? "");
+    const check = validateSceneCode(`(function(){const tl=gsap.timeline();window.__tl=tl;
+${code}
+window.__seek=function(){};window.__duration=1;window.__ready=true;})();`);
+    if (!check.ok) throw new HttpError(422, check.issues.join("؛ "));
+    send(200, { index, code });
   });
 
   /** Job states for a project, refreshing the ones the worker has published. */
