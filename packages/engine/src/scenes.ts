@@ -27,6 +27,8 @@ export interface SceneCodeResult {
   durationSec: number;
   /** Scenes the model could not produce a valid block for; reported, not hidden. */
   failedScenes?: number[];
+  /** The archetype and asset assignment the film was built from. */
+  plan?: ScenePlan;
 }
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -170,6 +172,101 @@ ${scenes}
 اكتب scenes.js الآن.`;
 }
 
+/** The visual vocabulary a scene can be assigned. Adjacent scenes must differ. */
+export const ARCHETYPES = [
+  "full-bleed-type",
+  "split-screen",
+  "counter",
+  "zoom-through",
+  "wipe-reveal",
+  "object-morph",
+  "depth-push",
+  "kinetic-grid",
+  "card-stack",
+  "underline-sweep",
+] as const;
+
+export interface PlannedAsset {
+  name: string;
+  /**
+   * `code` is drawn in the scene by the model, `ready` ships with the pack, and
+   * `needed` has no source yet — the skill's asset inventory calls that a
+   * stopper, never an empty card.
+   */
+  status: "code" | "ready" | "needed";
+}
+
+export interface ScenePlanItem {
+  index: number;
+  archetype: string;
+  camera: string;
+  transition: string;
+  /** The scene's asset inventory rows (skill r3 §1-أ). */
+  assets: PlannedAsset[];
+  sfx: string | null;
+}
+
+export interface ScenePlan {
+  scenes: ScenePlanItem[];
+}
+
+const PLAN_SYSTEM = [
+  "أنت مخرج موشن جرافيكس. تُعِدّ خطة مشاهد قبل كتابة أي كود.",
+  "لكل مشهد: نمط بصري من القائمة، حركة كاميرا، انتقال خروج، وجرد أصوله.",
+  "جرد الأصول (نفس قاعدة المهارة r3 §1-أ): كل أيقونة وصورة وشعار ومؤثر يُعلَن مع حالته:",
+  "- code: يُبنى بالكود (أشكال هندسية، تدرّجات، أيقونات SVG بسيطة).",
+  "- ready: موجود في الحزمة (خط، لون، مؤثر صوتي مرفق).",
+  "- needed: يحتاج أصلاً خارجياً غير موجود — هذا يوقف التنفيذ ولا يُملأ بفراغ.",
+  "قواعد:",
+  "- لا يتكرر النمط بين مشهدين متجاورين.",
+  "- كل مشهد يعلن أصلاً واحداً على الأقل؛ كرت فارغ بلا عنصر مرفوض.",
+  "- الأصل اسم وصفي قصير بالعربية أو الإنجليزية (مثال: ساعة، هاتف، سهم صاعد، claude-logo).",
+  "- النمط من هذه القائمة حصراً: " + ARCHETYPES.join(", ") + ".",
+  "أعِد JSON فقط.",
+].join("\n");
+
+/** One planning call for the whole film, so archetypes are assigned globally. */
+export async function planScenes(
+  config: { apiKey: string; model: string },
+  input: SceneCodeInput,
+): Promise<ScenePlan> {
+  const lines = [...input.sheet.scenes]
+    .sort((a, b) => a.index - b.index)
+    .map(
+      (scene) =>
+        `#${scene.index} ${scene.startSec.toFixed(2)}–${scene.endSec.toFixed(2)}s | ${JSON.stringify(scene.onScreenText)} | ${scene.idea.object} / ${scene.idea.action} / ${scene.idea.result} | عناصر مقترحة: ${scene.elements.map((el) => el.name).join(", ") || "—"}`,
+    )
+    .join("\n");
+  const prompt = `${PLAN_SYSTEM}\n\n## الحزمة\n${input.specSource.slice(0, 4000)}\n\n## المشاهد\n${lines}\n\nأعِد: {"scenes":[{"index":1,"archetype":"...","camera":"...","transition":"...","assets":["..."],"sfx":null}]}`;
+  const text = stripFence(await generate(config.apiKey, config.model, prompt, 0.6));
+  const parsed = JSON.parse(text) as ScenePlan;
+  const seen = new Set<number>();
+  const scenes = (parsed.scenes ?? []).map((item) => {
+    seen.add(Number(item.index));
+    return {
+      index: Number(item.index),
+      archetype: ARCHETYPES.includes(item.archetype as (typeof ARCHETYPES)[number]) ? item.archetype : "depth-push",
+      camera: String(item.camera ?? "push in"),
+      transition: String(item.transition ?? "cut"),
+      assets: Array.isArray(item.assets) && item.assets.length > 0
+        ? item.assets.map((asset) => {
+            const value = typeof asset === "string" ? { name: asset, status: "code" as const } : asset;
+            const status: PlannedAsset["status"] = value.status === "ready" || value.status === "needed" ? value.status : "code";
+            return { name: String(value.name), status };
+          })
+        : [{ name: "شكل هندسي", status: "code" as const }],
+      sfx: item.sfx ? String(item.sfx) : null,
+    };
+  });
+  // Any scene the planner skipped still needs an assignment.
+  for (const scene of input.sheet.scenes) {
+    if (!seen.has(scene.index)) {
+      scenes.push({ index: scene.index, archetype: "depth-push", camera: "slow push in", transition: scene.transition.out, assets: [{ name: "شكل هندسي", status: "code" }], sfx: null });
+    }
+  }
+  return { scenes: scenes.sort((a, b) => a.index - b.index) };
+}
+
 const SCENE_BLOCK_SYSTEM = [
   "أنت مخرج موشن جرافيكس تنفيذي في ميديان ستوديو.",
   "تكتب مشهداً واحداً فقط كدالة JS مستقلة تُضاف إلى خط زمني موجود.",
@@ -195,7 +292,7 @@ function constantKeys(source: string): string {
   return [...paths].slice(0, 120).join(", ");
 }
 
-function blockPrompt(input: SceneCodeInput, sceneIndex: number, neighbours: string): string {
+function blockPrompt(input: SceneCodeInput, sceneIndex: number, neighbours: string, plan?: ScenePlanItem): string {
   const scene = input.sheet.scenes.find((candidate) => candidate.index === sceneIndex);
   if (!scene) throw new ModelError(`المشهد ${sceneIndex} غير موجود`);
   return `${SCENE_BLOCK_SYSTEM}
@@ -221,6 +318,17 @@ ${input.motionLibSource ? `### أمثلة من تنفيذ الحزمة نفسه�
 
 ## جيرانه (لتختلف التركيبة عنهم)
 ${neighbours}
+${plan ? `
+## تعيين هذا المشهد (ملزم)
+- النمط البصري: ${plan.archetype}
+- الكاميرا: ${plan.camera}
+- الانتقال للخروج: ${plan.transition}
+- جرد أصول المشهد: ${plan.assets.map((asset) => `${asset.name} (${asset.status})`).join(", ")}
+  كل أصل حالته code يُرسم بيدك (SVG أو أشكال CSS) داخل المشهد ويُسمّى في الكود باسمه أعلاه.
+  الأصل حالته ready يُقرأ من الحزمة إن لزم. لا شيء يُترك نائباً.
+- كرت أو إطار فارغ بلا عنصر = عيب مرفوض.
+${plan.sfx ? `- مؤثر صوتي مقترح (لا تشغّله، فقط اذكره في تعليق): ${plan.sfx}` : ""}
+` : ""}
 
 اكتب window.__SCENE_${scene.index} الآن.`;
 }
@@ -254,8 +362,9 @@ async function sceneBlock(
   input: SceneCodeInput,
   index: number,
   neighbours: string,
+  plan?: ScenePlanItem,
 ): Promise<string> {
-  const text = normalizeBlock(await generate(config.apiKey, config.model, blockPrompt(input, index, neighbours), 0.9), index);
+  const text = normalizeBlock(await generate(config.apiKey, config.model, blockPrompt(input, index, neighbours, plan), 0.9), index);
   if (!new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`).test(text)) {
     throw new ModelError(`كتلة المشهد ${index} لا تعرّف دالتها`);
   }
@@ -278,6 +387,15 @@ export async function writeSceneCodePerScene(
   concurrency = 4,
 ): Promise<SceneCodeResult> {
   const scenes = [...input.sheet.scenes].sort((a, b) => a.index - b.index);
+  const plan = await planScenes(config, input);
+  // A row the inventory marks `needed` has no source: the film stops here.
+  const missing = plan.scenes.flatMap((item) =>
+    item.assets.filter((asset) => asset.status === "needed").map((asset) => `#${item.index} ${asset.name}`),
+  );
+  if (missing.length > 0) {
+    throw new ModelError(`جرد الأصول يوقف التنفيذ — أصول بلا مصدر: ${missing.join(" · ")}`);
+  }
+  const planFor = (index: number): ScenePlanItem | undefined => plan.scenes.find((item) => item.index === index);
   const blocks = new Map<number, string>();
   const failed: number[] = [];
   const queue = [...scenes];
@@ -292,7 +410,16 @@ export async function writeSceneCodePerScene(
   const attempt = async (index: number): Promise<string> => {
     for (let tries = 0; ; tries += 1) {
       try {
-        return await sceneBlock(config, input, index, neighboursOf(index));
+        const block = await sceneBlock(config, input, index, neighboursOf(index), planFor(index));
+        const item = planFor(index);
+        if (item) {
+          const drawable = item.assets.filter((asset) => asset.status === "code");
+          const drawn = drawable.filter((asset) => block.includes(asset.name));
+          if (drawable.length > 0 && drawn.length === 0) {
+            throw new ModelError(`المشهد ${index} لم يرسم أي أصل من جرده (${drawable.map((asset) => asset.name).join(", ")})`);
+          }
+        }
+        return block;
       } catch (error) {
         if (tries >= 6) throw error;
         if (error instanceof ModelError && (error.status === 429 || error.status === 503)) continue;
@@ -338,7 +465,7 @@ export async function writeSceneCodePerScene(
   ].join("\n");
   const check = validateSceneCode(code);
   if (!check.ok) throw new ModelError(`الكود النهائي لم يجتز الفحص: ${check.issues.join("؛ ")}`);
-  return { code, durationSec: end, failedScenes: failed };
+  return { code, durationSec: end, failedScenes: failed, plan };
 }
 
 /**
