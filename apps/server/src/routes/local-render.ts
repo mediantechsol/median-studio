@@ -1,0 +1,158 @@
+/**
+ * Rendering on the machine that runs the studio.
+ *
+ * The cloud path dispatches a GitHub Actions job. On a phone (Termux) there is
+ * no CI, no repository checkout to publish to, and no 60-second function limit:
+ * the same worker script runs right here, draws with the local Chrome, encodes
+ * with the local ffmpeg, and drops the MP4 into the studio's data folder.
+ *
+ * Renders stay on this device. Projects and sheets stay in Neon when it is
+ * configured, so the same work appears on the phone and in the cloud.
+ */
+import path from "node:path";
+import { promises as fs } from "node:fs";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { Router } from "../http.js";
+import { HttpError } from "../http.js";
+import { config } from "../config.js";
+import { getProject, readSheet, readSource } from "../store.js";
+
+export interface LocalRender {
+  renderId: string;
+  projectId: string;
+  status: "running" | "ready" | "failed";
+  file: string | null;
+  bytes: number | null;
+  durationSec: number;
+  log: string;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+const rendersDir = (): string => path.join(config.dataDir, "renders");
+const indexFile = (): string => path.join(rendersDir(), "index.json");
+
+async function readIndex(): Promise<LocalRender[]> {
+  const raw = await fs.readFile(indexFile(), "utf8").catch(() => "[]");
+  try {
+    const parsed = JSON.parse(raw) as LocalRender[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeIndex(rows: LocalRender[]): Promise<void> {
+  await fs.mkdir(rendersDir(), { recursive: true });
+  await fs.writeFile(indexFile(), `${JSON.stringify(rows, null, 2)}\n`);
+}
+
+async function patchRender(renderId: string, patch: Partial<LocalRender>): Promise<void> {
+  const rows = await readIndex();
+  const next = rows.map((row) => (row.renderId === renderId ? { ...row, ...patch } : row));
+  await writeIndex(next);
+}
+
+/** The browser the worker drives: whatever Chrome/Chromium this machine has. */
+function chromePath(): string {
+  const candidates = [
+    process.env.CHROME_PATH,
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome",
+    "/data/data/com.termux/files/usr/bin/chromium-browser",
+  ].filter((value): value is string => Boolean(value));
+  return candidates[0] as string;
+}
+
+export function registerLocalRenderRoutes(router: Router): void {
+  /** Start a render here, on this device. */
+  router.post("/api/projects/:id/render-local", async (ctx) => {
+    const id = ctx.params.id ?? "";
+    const project = await getProject(id);
+    const sheet = await readSheet(id);
+    const source = await readSource(id, "voiceover");
+    if (!source) throw new HttpError(409, "ارفع التعليق الصوتي أولاً");
+    const durationSec = sheet.scenes.at(-1)?.endSec ?? 0;
+    if (durationSec <= 0) throw new HttpError(409, "ورقة الإخراج بلا مشاهد");
+
+    const renderId = randomUUID();
+    const row: LocalRender = {
+      renderId,
+      projectId: id,
+      status: "running",
+      file: null,
+      bytes: null,
+      durationSec,
+      log: "",
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    };
+    await writeIndex([row, ...(await readIndex())]);
+
+    const payload = {
+      renderId,
+      projectId: id,
+      packId: project.packId,
+      studioOrigin: `http://127.0.0.1:${config.port}`,
+      audioUrl: `http://127.0.0.1:${config.port}/api/projects/${id}/source/voiceover`,
+      durationSec,
+      width: project.canvas.width,
+      height: project.canvas.height,
+      fps: project.canvas.fps,
+    };
+
+    const worker = path.join(process.cwd(), "scripts", "render-worker.mjs");
+    const child = spawn(process.execPath, [worker], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PAYLOAD: JSON.stringify(payload),
+        RENDER_OUT: rendersDir(),
+        CHROME_PATH: chromePath(),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let log = "";
+    const collect = (chunk: Buffer): void => {
+      log += chunk.toString();
+      if (log.length > 40_000) log = log.slice(-40_000);
+    };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    child.on("exit", (code) => {
+      void (async () => {
+        const file = path.join(rendersDir(), `${renderId}.mp4`);
+        const stat = await fs.stat(file).catch(() => null);
+        await patchRender(renderId, {
+          status: code === 0 && stat ? "ready" : "failed",
+          file: stat ? file : null,
+          bytes: stat?.size ?? null,
+          log: log.slice(-8000),
+          finishedAt: new Date().toISOString(),
+        });
+      })();
+    });
+
+    ctx.send(202, { renderId, status: "running", durationSec });
+  });
+
+  /** The films this device has rendered for a project. */
+  router.get("/api/projects/:id/renders-local", async ({ params, send }) => {
+    const rows = (await readIndex()).filter((row) => row.projectId === (params.id ?? ""));
+    send(200, { renders: rows });
+  });
+
+  /** The MP4 itself, streamed from the data folder. */
+  router.get("/api/projects/:id/render-file/:renderId", async ({ params, res }) => {
+    const rows = await readIndex();
+    const row = rows.find((candidate) => candidate.renderId === (params.renderId ?? ""));
+    if (!row || !row.file) throw new HttpError(404, "الرندر غير موجود");
+    const bytes = await fs.readFile(row.file).catch(() => null);
+    if (!bytes) throw new HttpError(404, "ملف الرندر غير موجود على هذا الجهاز");
+    res.writeHead(200, { "content-type": "video/mp4", "content-length": String(bytes.length) });
+    res.end(bytes);
+  });
+}

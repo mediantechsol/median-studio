@@ -130,6 +130,35 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
     }
   }, [audioUrl, range, state]);
 
+  const [device, setDevice] = useState<{ renderId: string; status: string; bytes: number | null; log: string } | null>(null);
+  const [deviceBusy, setDeviceBusy] = useState(false);
+
+  /**
+   * The same film, rendered by this machine instead of CI: the worker script
+   * runs next to the server, with the local Chrome and ffmpeg. On a phone that
+   * is the only path there is.
+   */
+  const renderOnDevice = async (): Promise<void> => {
+    setDeviceBusy(true);
+    setError(null);
+    try {
+      const started = await api.renderLocal(project.id);
+      setDevice({ renderId: started.renderId, status: "running", bytes: null, log: "" });
+      for (let attempt = 0; attempt < 240; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        const { renders } = await api.localRenders(project.id);
+        const row = renders.find((entry) => entry.renderId === started.renderId);
+        if (!row) continue;
+        setDevice({ renderId: row.renderId, status: row.status, bytes: row.bytes, log: row.log });
+        if (row.status !== "running") break;
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setDeviceBusy(false);
+    }
+  };
+
   const stop = (): void => {
     abortRef.current?.abort();
     setProgress(null);
@@ -189,6 +218,19 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
                 {state?.width}×{state?.height}
               </span>
             </div>
+            <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center", flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
+              <Button variant="secondary" icon="play" onClick={() => void renderOnDevice()} disabled={deviceBusy || device?.status === "running"}>
+                {device?.status === "running" ? "جارٍ الرندر على هذا الجهاز…" : "ارندر على هذا الجهاز"}
+              </Button>
+              {device?.status === "ready" ? (
+                <a className="btn btn-secondary" href={api.localRenderUrl(project.id, device.renderId)} download={`${project.name}.mp4`}>
+                  نزّل الفيلم ({formatBytes(device.bytes ?? 0)})
+                </a>
+              ) : null}
+              {device?.status === "failed" ? <span className="hint">فشل الرندر — افتح السجل في نهاية الصفحة.</span> : null}
+              <span className="hint">يفتح Chrome المحلي و ffmpeg على نفس الجهاز، ويكتب الفيلم في مجلد البيانات. لا يحتاج إنترنت بعد التوليد.</span>
+            </div>
+
             {rendering ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--s-2)" }}>
                 <div style={{ height: 8, background: "var(--ink-100)", borderRadius: 99, overflow: "hidden" }}>

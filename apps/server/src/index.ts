@@ -11,6 +11,7 @@ import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerAiRoutes } from "./routes/ai.js";
 import { registerWorkerRoutes } from "./routes/worker.js";
 import { registerStyleRoutes } from "./routes/style.js";
+import { registerLocalRenderRoutes } from "./routes/local-render.js";
 
 const router = new Router();
 router.get("/api/health", ({ send }) => send(200, { ok: true, service: "median-studio", version: "0.1.0" }));
@@ -20,6 +21,7 @@ registerSettingsRoutes(router);
 registerAiRoutes(router);
 registerWorkerRoutes(router);
 registerStyleRoutes(router);
+registerLocalRenderRoutes(router);
 
 await ensureDataDirs();
 await seedBundledPacks();

@@ -282,7 +282,11 @@ async function ensureFfmpeg() {
   await run(["sudo", "apt-get", "install", "-y", "-qq", "ffmpeg"]);
 }
 
-const out = path.join(outDir, `${renderId}.mp4`);
+// On a phone (or any machine running the studio itself) the film belongs in the
+// studio's data folder, not in a repo checkout that will be thrown away.
+const localOut = process.env.RENDER_OUT;
+if (localOut) await fs.mkdir(localOut, { recursive: true });
+const out = localOut ? path.join(localOut, `${renderId}.mp4`) : path.join(outDir, `${renderId}.mp4`);
 const videoArgs = ["-y", "-framerate", String(fps), "-i", path.join(framesDir, "f_%05d.png")];
 if (audioUrl) videoArgs.push("-i", voPath);
 videoArgs.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium");

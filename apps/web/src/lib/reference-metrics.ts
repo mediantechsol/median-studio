@@ -175,7 +175,7 @@ export async function measureReference(file: File, onProgress?: (ratio: number) 
     cuts.push({ atSec: (i + 1) / SAMPLE_FPS, kind });
   }
 
-  const segments: Array<{ startSec: number; endSec: number }> = [];
+  const segments: Array<{ startSec: number; endSec: number; background?: string }> = [];
   let cursor = 0;
   for (const cut of cuts) {
     segments.push({ startSec: cursor, endSec: cut.atSec });

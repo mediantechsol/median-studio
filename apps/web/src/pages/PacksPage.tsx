@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 import type { InstalledPack } from "@median/schema";
 import { api } from "../lib/api.js";
+import { measureReference } from "../lib/reference-metrics.js";
 import { formatBytes } from "../lib/format.js";
 import { useI18n } from "../i18n/index.js";
 import { useRef } from "react";
@@ -15,6 +16,7 @@ export function PacksPage(): ReactElement {
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [fromReference, setFromReference] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const upload = async (file: File | undefined): Promise<void> => {
@@ -71,6 +73,9 @@ export function PacksPage(): ReactElement {
           <Button variant="primary" icon="plus" onClick={() => setCreating((open) => !open)}>
             ستايل جديد
           </Button>
+          <Button variant="ghost" icon="spark" onClick={() => setFromReference((open) => !open)} disabled={busy}>
+            ستايل جديد من مرجع
+          </Button>
           <Button variant="ghost" icon="upload" onClick={() => fileInput.current?.click()} disabled={busy}>
             {busy ? "جارٍ التثبيت…" : t("packs.import")}
           </Button>
@@ -85,6 +90,18 @@ export function PacksPage(): ReactElement {
       </header>
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
+
+      {fromReference ? (
+        <ExtractStyleCard
+          packs={packs ?? []}
+          onCancel={() => setFromReference(false)}
+          onCreated={async () => {
+            setFromReference(false);
+            await load();
+          }}
+          onError={(message) => setError(message)}
+        />
+      ) : null}
 
       {creating ? (
         <CreatePackCard
@@ -309,5 +326,110 @@ function CreatePackCard({
       </div>
     </Card>
     </div>
+  );
+}
+
+/**
+ * Style from a reference film, in the library itself: pick the video, measure it
+ * here (only a browser can decode it), and the studio writes the pack.
+ */
+function ExtractStyleCard({
+  packs,
+  onCancel,
+  onCreated,
+  onError,
+}: {
+  packs: InstalledPack[];
+  onCancel: () => void;
+  onCreated: () => Promise<void>;
+  onError: (message: string) => void;
+}): ReactElement {
+  const [name, setName] = useState("");
+  const [basePackId, setBasePackId] = useState(packs[0]?.id ?? "");
+  const [file, setFile] = useState<File | null>(null);
+  const [progress, setProgress] = useState<{ ratio: number; stage: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (): Promise<void> => {
+    if (!file) {
+      onError("اختر فيديو المرجع أولاً");
+      return;
+    }
+    setBusy(true);
+    onError("");
+    try {
+      setProgress({ ratio: 0, stage: "نقيس الإطارات" });
+      const measured = await measureReference(file, (ratio) => setProgress({ ratio, stage: "نقيس الإطارات" }));
+      setProgress({ ratio: 1, stage: "نقرأ الستايل من الإطارات" });
+      await api.extractStyleFromReference({
+        name: name.trim() || undefined,
+        basePackId: basePackId || undefined,
+        measurement: measured.measurement,
+        frames: measured.frames,
+      });
+      await onCreated();
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setProgress(null);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="card-pad">
+      <div className="grid" style={{ gap: "var(--s-3)" }}>
+        <div>
+          <div className="project-name">ستايل جديد من مرجع</div>
+          <span className="hint">
+            الكود يقيس القطعات والحركة واللوحة وسطح الأجسام من الفيديو، والنموذج يقرأ النصوص وعائلات الحركة. الناتج حزمة كاملة على مسرح الحزمة التي تختارها.
+          </span>
+        </div>
+        <label className="field">
+          <span className="label">فيديو المرجع</span>
+          <input
+            className="input"
+            type="file"
+            accept="video/*"
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            disabled={busy}
+          />
+          {file ? (
+            <span className="hint">
+              {file.name} · {formatBytes(file.size)}
+            </span>
+          ) : null}
+        </label>
+        <label className="field">
+          <span className="label">اسم الستايل</span>
+          <input
+            className="input"
+            value={name}
+            placeholder="اتركه فارغاً ويُسمّى بتاريخ اليوم"
+            onChange={(event) => setName(event.target.value)}
+            disabled={busy}
+          />
+        </label>
+        <label className="field">
+          <span className="label">مسرح الحزمة</span>
+          <select className="select" value={basePackId} onChange={(event) => setBasePackId(event.target.value)} disabled={busy}>
+            {packs.map((pack) => (
+              <option key={pack.id} value={pack.id}>
+                {pack.name}
+              </option>
+            ))}
+          </select>
+          <span className="hint">الستايل الجديد يستعير مسرح هذه الحزمة وخطوطها ومؤثراتها، فلا يخرج ملفاً لا يُرندر.</span>
+        </label>
+        <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center" }}>
+          <Button variant="primary" icon="spark" onClick={() => void submit()} disabled={busy || !file}>
+            {progress ? `${progress.stage} ${Math.round(progress.ratio * 100)}%` : busy ? "جارٍ الاستخراج…" : "استخرج الستايل"}
+          </Button>
+          <Button variant="ghost" onClick={onCancel} disabled={busy}>
+            إلغاء
+          </Button>
+        </div>
+      </div>
+    </Card>
   );
 }

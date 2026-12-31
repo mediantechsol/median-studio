@@ -1844,6 +1844,9 @@ function validateSceneCode(code) {
   }
   if (code.length > 4e5) issues.push("\u0627\u0644\u0643\u0648\u062F \u0623\u0643\u0628\u0631 \u0645\u0646 \u0627\u0644\u062D\u062F");
   if (/^\s*js\s*$/m.test(code)) issues.push("\u0633\u0637\u0631 js \u0645\u062A\u0628\u0642\u064D \u0645\u0646 \u0643\u062A\u0644\u0629 \u0627\u0644\u0643\u0648\u062F");
+  const globalTween = /\bgsap\.(to|from|fromTo|set|timeline)\s*\(/.exec(code);
+  if (globalTween) issues.push(`\u064A\u062D\u0631\u0651\u0643 \u0628\u0640gsap.${globalTween[1]} \u0627\u0644\u0639\u0627\u0644\u0645\u064A \u0628\u062F\u0644 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062D\u0631\u0643\u0629 \u0625\u0644\u0649 tl \u2014 \u0627\u0644\u0641\u064A\u0644\u0645 \u0633\u064A\u062E\u0631\u062C \u0633\u0627\u0643\u0646\u0627\u064B`);
+  if (!/\btl\./.test(code)) issues.push("\u0644\u0627 \u064A\u0636\u064A\u0641 \u0623\u064A \u062D\u0631\u0643\u0629 \u0625\u0644\u0649 \u0627\u0644\u062E\u0637 \u0627\u0644\u0632\u0645\u0646\u064A tl");
   if (issues.length === 0) {
     try {
       new Function(code);
@@ -8511,59 +8514,70 @@ ${read.audio}
 }
 function registerStyleRoutes(router2) {
   router2.post("/api/projects/:id/style/extract", async (ctx) => {
-    const { params, send } = ctx;
-    const id = params.id ?? "";
-    const project = await getProject(id);
+    const project = await getProject(ctx.params.id ?? "");
     const body = await ctx.body();
-    const raw = body.measurement;
-    if (!raw || typeof raw !== "object") throw new HttpError(400, "\u0644\u0627 \u062A\u0648\u062C\u062F \u0642\u064A\u0627\u0633\u0627\u062A \u2014 \u0634\u063A\u0651\u0644 \u0627\u0644\u062A\u062D\u0644\u064A\u0644 \u0645\u0646 \u0627\u0644\u0648\u0627\u062C\u0647\u0629");
-    const measurement = {
-      durationSec: num(raw.durationSec, 0),
-      width: Math.round(num(raw.width, 1080)),
-      height: Math.round(num(raw.height, 1920)),
-      cutCount: Math.round(num(raw.cutCount, 0)),
-      dissolveCount: Math.round(num(raw.dissolveCount, 0)),
-      fadeCount: Math.round(num(raw.fadeCount, 0)),
-      staticRatio: num(raw.staticRatio, 0),
-      movingPixelRatio: num(raw.movingPixelRatio, 0),
-      motionEnergy: num(raw.motionEnergy, 0),
-      palette: Array.isArray(raw.palette) ? raw.palette.filter((c) => typeof c === "string").slice(0, 8) : [],
-      background: hex(raw.background, "#0b0f14"),
-      strong: hex(raw.strong, "#3ca9ff"),
-      flatRatio: num(raw.flatRatio, 0),
-      specularRatio: num(raw.specularRatio, 0),
-      objectVerdict: raw.objectVerdict === "flat" || raw.objectVerdict === "real3d" ? raw.objectVerdict : "gradient-gloss",
-      segments: Array.isArray(raw.segments) ? raw.segments.filter((s) => Boolean(s) && typeof s.startSec === "number" && typeof s.endSec === "number").slice(0, 40).map((s) => ({ startSec: s.startSec, endSec: s.endSec, background: hex(s.background, hex(raw.background, "#0b0f14")) })) : []
-    };
-    if (measurement.durationSec <= 0) throw new HttpError(400, "\u0642\u064A\u0627\u0633\u0627\u062A \u0627\u0644\u0645\u0631\u062C\u0639 \u0646\u0627\u0642\u0635\u0629 (\u0627\u0644\u0645\u062F\u0629 \u0635\u0641\u0631)");
-    const frames = (body.frames ?? []).filter((frame) => frame && typeof frame.data === "string").slice(0, 9);
-    if (frames.length === 0) throw new HttpError(400, "\u0644\u0627 \u0625\u0637\u0627\u0631\u0627\u062A \u0645\u0631\u0633\u0644\u0629 \u0645\u0646 \u0627\u0644\u0645\u0631\u062C\u0639");
-    const apiKey = String(ctx.req.headers["x-model-key"] ?? "").trim() || process.env.GEMINI_API_KEY || "";
-    if (!apiKey) throw new HttpError(412, "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0641\u062A\u0627\u062D \u0646\u0645\u0648\u0630\u062C. \u0623\u0636\u0650\u0641\u0647 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u2190 \u0627\u0644\u0646\u0645\u0627\u0630\u062C.");
-    const model = String(ctx.req.headers["x-model-name"] ?? "").trim() || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-    let read;
-    try {
-      read = await readReferenceStyle({ apiKey, model }, measurement, frames);
-    } catch (error) {
-      if (error instanceof ModelError) throw new HttpError(502, `\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0633\u062A\u0627\u064A\u0644: ${error.message}`);
-      throw error;
-    }
-    const baseId = body.basePackId?.trim() || project.packId;
-    const baseDir = path13.join(config.packsDir, baseId);
-    const base = await loadPack(baseDir).catch(() => {
-      throw new HttpError(409, `\u0627\u0644\u062D\u0632\u0645\u0629 \u0627\u0644\u0623\u0633\u0627\u0633 ${baseId} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u2014 \u0627\u0633\u062A\u0648\u0631\u062F \u062D\u0632\u0645\u0629 \u0623\u0648\u0644\u0627\u064B`);
-    });
-    const styleId = `ref-${randomUUID4().slice(0, 8)}`;
-    const dir = path13.join(config.packsDir, styleId);
-    await fs11.cp(baseDir, dir, { recursive: true });
-    await fs11.mkdir(path13.join(dir, "styles"), { recursive: true });
-    const name = (body.name ?? "").trim() || `\u0633\u062A\u0627\u064A\u0644 \u0645\u0646 \u0645\u0631\u062C\u0639 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`;
-    const specPath = `styles/${styleId}.md`;
-    const constantsPath = `styles/${styleId}.constants.js`;
-    await fs11.writeFile(path13.join(dir, specPath), styleFile(name, measurement, read));
-    const heroPx = Math.round(Math.min(measurement.width * 0.2, Math.max(measurement.width * 0.04, measurement.width * 0.088)));
-    const entrySec = Math.min(2, Math.max(0.05, measurement.segments.length > 0 ? 0.3 : 0.3));
-    const constants = `// Generated by Median Studio \u2014 measured from a reference film.
+    const result = await extractStylePack(ctx, body, project.packId);
+    ctx.send(201, result);
+  });
+  router2.post("/api/style/extract", async (ctx) => {
+    const body = await ctx.body();
+    const baseId = body.basePackId?.trim();
+    const base = baseId || (await listPacks(config.packsDir))[0]?.id;
+    if (!base) throw new HttpError(409, "\u0644\u0627 \u062A\u0648\u062C\u062F \u062D\u0632\u0645\u0629 \u0623\u0633\u0627\u0633 \u2014 \u0627\u0633\u062A\u0648\u0631\u062F \u062D\u0632\u0645\u0629 \u0623\u0648\u0644\u0627\u064B");
+    const result = await extractStylePack(ctx, body, base);
+    ctx.send(201, result);
+  });
+}
+async function extractStylePack(ctx, body, projectPackId) {
+  const raw = body.measurement;
+  if (!raw || typeof raw !== "object") throw new HttpError(400, "\u0644\u0627 \u062A\u0648\u062C\u062F \u0642\u064A\u0627\u0633\u0627\u062A \u2014 \u0634\u063A\u0651\u0644 \u0627\u0644\u062A\u062D\u0644\u064A\u0644 \u0645\u0646 \u0627\u0644\u0648\u0627\u062C\u0647\u0629");
+  const measurement = {
+    durationSec: num(raw.durationSec, 0),
+    width: Math.round(num(raw.width, 1080)),
+    height: Math.round(num(raw.height, 1920)),
+    cutCount: Math.round(num(raw.cutCount, 0)),
+    dissolveCount: Math.round(num(raw.dissolveCount, 0)),
+    fadeCount: Math.round(num(raw.fadeCount, 0)),
+    staticRatio: num(raw.staticRatio, 0),
+    movingPixelRatio: num(raw.movingPixelRatio, 0),
+    motionEnergy: num(raw.motionEnergy, 0),
+    palette: Array.isArray(raw.palette) ? raw.palette.filter((c) => typeof c === "string").slice(0, 8) : [],
+    background: hex(raw.background, "#0b0f14"),
+    strong: hex(raw.strong, "#3ca9ff"),
+    flatRatio: num(raw.flatRatio, 0),
+    specularRatio: num(raw.specularRatio, 0),
+    objectVerdict: raw.objectVerdict === "flat" || raw.objectVerdict === "real3d" ? raw.objectVerdict : "gradient-gloss",
+    segments: Array.isArray(raw.segments) ? raw.segments.filter((s) => Boolean(s) && typeof s.startSec === "number" && typeof s.endSec === "number").slice(0, 40).map((s) => ({ startSec: s.startSec, endSec: s.endSec, background: hex(s.background, hex(raw.background, "#0b0f14")) })) : []
+  };
+  if (measurement.durationSec <= 0) throw new HttpError(400, "\u0642\u064A\u0627\u0633\u0627\u062A \u0627\u0644\u0645\u0631\u062C\u0639 \u0646\u0627\u0642\u0635\u0629 (\u0627\u0644\u0645\u062F\u0629 \u0635\u0641\u0631)");
+  const frames = (body.frames ?? []).filter((frame) => frame && typeof frame.data === "string").slice(0, 9);
+  if (frames.length === 0) throw new HttpError(400, "\u0644\u0627 \u0625\u0637\u0627\u0631\u0627\u062A \u0645\u0631\u0633\u0644\u0629 \u0645\u0646 \u0627\u0644\u0645\u0631\u062C\u0639");
+  const apiKey = String(ctx.req.headers["x-model-key"] ?? "").trim() || process.env.GEMINI_API_KEY || "";
+  if (!apiKey) throw new HttpError(412, "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0641\u062A\u0627\u062D \u0646\u0645\u0648\u0630\u062C. \u0623\u0636\u0650\u0641\u0647 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u2190 \u0627\u0644\u0646\u0645\u0627\u0630\u062C.");
+  const model = String(ctx.req.headers["x-model-name"] ?? "").trim() || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  let read;
+  try {
+    read = await readReferenceStyle({ apiKey, model }, measurement, frames);
+  } catch (error) {
+    if (error instanceof ModelError) throw new HttpError(502, `\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0633\u062A\u0627\u064A\u0644: ${error.message}`);
+    throw error;
+  }
+  const baseId = body.basePackId?.trim() || projectPackId;
+  const baseDir = path13.join(config.packsDir, baseId);
+  const base = await loadPack(baseDir).catch(() => {
+    throw new HttpError(409, `\u0627\u0644\u062D\u0632\u0645\u0629 \u0627\u0644\u0623\u0633\u0627\u0633 ${baseId} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u2014 \u0627\u0633\u062A\u0648\u0631\u062F \u062D\u0632\u0645\u0629 \u0623\u0648\u0644\u0627\u064B`);
+  });
+  const styleId = `ref-${randomUUID4().slice(0, 8)}`;
+  const dir = path13.join(config.packsDir, styleId);
+  await fs11.cp(baseDir, dir, { recursive: true });
+  await fs11.mkdir(path13.join(dir, "styles"), { recursive: true });
+  const name = (body.name ?? "").trim() || `\u0633\u062A\u0627\u064A\u0644 \u0645\u0646 \u0645\u0631\u062C\u0639 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`;
+  const specPath = `styles/${styleId}.md`;
+  const constantsPath = `styles/${styleId}.constants.js`;
+  await fs11.writeFile(path13.join(dir, specPath), styleFile(name, measurement, read));
+  const heroPx = Math.round(Math.min(measurement.width * 0.2, Math.max(measurement.width * 0.04, measurement.width * 0.088)));
+  const entrySec = Math.min(2, Math.max(0.05, measurement.segments.length > 0 ? 0.3 : 0.3));
+  const constants = `// Generated by Median Studio \u2014 measured from a reference film.
 window.STYLE = {
   styleName: ${JSON.stringify(name)},
   palette: {
@@ -8574,41 +8588,40 @@ window.STYLE = {
   heroPx: ${heroPx},
   entrySecMin: ${entrySec},
   cutRatio: ${JSON.stringify({
-      hard: measurement.cutCount,
-      dissolve: measurement.dissolveCount,
-      fade: measurement.fadeCount
-    })},
+    hard: measurement.cutCount,
+    dissolve: measurement.dissolveCount,
+    fade: measurement.fadeCount
+  })},
   motion: ${JSON.stringify({
-      movingPixelRatio: Number(measurement.movingPixelRatio.toFixed(3)),
-      energy: Number(measurement.motionEnergy.toFixed(2)),
-      staticRatio: Number(measurement.staticRatio.toFixed(3))
-    })},
+    movingPixelRatio: Number(measurement.movingPixelRatio.toFixed(3)),
+    energy: Number(measurement.motionEnergy.toFixed(2)),
+    staticRatio: Number(measurement.staticRatio.toFixed(3))
+  })},
   objectCeiling: ${JSON.stringify(measurement.objectVerdict)},
 };
 `;
-    await fs11.writeFile(path13.join(dir, constantsPath), constants);
-    const manifest = {
-      ...JSON.parse(await fs11.readFile(path13.join(baseDir, "pack.json"), "utf8")),
-      formatVersion: 1,
-      id: styleId,
-      name,
-      version: "1.0.0",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      style: { name: styleId, specPath, constantsPath },
-      canvas: {
-        width: measurement.width,
-        height: measurement.height,
-        fps: base.canvas?.fps ?? 30
-      },
-      notes: `\u0633\u062A\u0627\u064A\u0644 \u0645\u0642\u0627\u0633 \u0645\u0646 \u0645\u0631\u062C\u0639 \u0628\u0635\u0631\u064A \u062F\u0627\u062E\u0644 \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648\u060C \u0639\u0644\u0649 \u0645\u0633\u0631\u062D \u0627\u0644\u062D\u0632\u0645\u0629 ${baseId}.`
-    };
-    await fs11.writeFile(path13.join(dir, "pack.json"), `${JSON.stringify(manifest, null, 2)}
+  await fs11.writeFile(path13.join(dir, constantsPath), constants);
+  const manifest = {
+    ...JSON.parse(await fs11.readFile(path13.join(baseDir, "pack.json"), "utf8")),
+    formatVersion: 1,
+    id: styleId,
+    name,
+    version: "1.0.0",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    style: { name: styleId, specPath, constantsPath },
+    canvas: {
+      width: measurement.width,
+      height: measurement.height,
+      fps: base.canvas?.fps ?? 30
+    },
+    notes: `\u0633\u062A\u0627\u064A\u0644 \u0645\u0642\u0627\u0633 \u0645\u0646 \u0645\u0631\u062C\u0639 \u0628\u0635\u0631\u064A \u062F\u0627\u062E\u0644 \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648\u060C \u0639\u0644\u0649 \u0645\u0633\u0631\u062D \u0627\u0644\u062D\u0632\u0645\u0629 ${baseId}.`
+  };
+  await fs11.writeFile(path13.join(dir, "pack.json"), `${JSON.stringify(manifest, null, 2)}
 `);
-    await mirrorPack(styleId);
-    const pack = await loadPack(dir);
-    const { dir: _dir, ...rest } = pack;
-    send(201, { pack: rest, styleId, read });
-  });
+  await mirrorPack(styleId);
+  const pack = await loadPack(dir);
+  const { dir: _dir, ...rest } = pack;
+  return { pack: rest, styleId, read };
 }
 
 // apps/server/src/demo.ts

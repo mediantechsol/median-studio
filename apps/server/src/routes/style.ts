@@ -12,7 +12,7 @@
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { loadPack, ModelError, readReferenceStyle, type ReferenceFrame, type ReferenceMeasurement } from "@median/engine";
+import { listPacks, loadPack, ModelError, readReferenceStyle, type ReferenceFrame, type ReferenceMeasurement } from "@median/engine";
 import type { Router } from "../http.js";
 import { HttpError } from "../http.js";
 import { config } from "../config.js";
@@ -102,25 +102,48 @@ ${read.audio}
 `;
 }
 
-export function registerStyleRoutes(router: Router): void {
-  /**
-   * Take the measured reference and produce a style pack.
-   *
-   * The new pack borrows the stage (page.html, engine, fonts, assets) from the
-   * pack the project already renders with, so a style extracted here can render
-   * a film immediately instead of being a document nobody can run.
-   */
-  router.post("/api/projects/:id/style/extract", async (ctx) => {
-    const { params, send } = ctx;
-    const id = params.id ?? "";
-    const project = await getProject(id);
-    const body = await ctx.body<{
-      name?: string;
-      basePackId?: string;
-      measurement?: Partial<ReferenceMeasurement>;
-      frames?: ReferenceFrame[];
-    }>();
 
+export function registerStyleRoutes(router: Router): void {
+  router.post("/api/projects/:id/style/extract", async (ctx) => {
+    const project = await getProject(ctx.params.id ?? "");
+    const body = await ctx.body<ExtractBody>();
+    const result = await extractStylePack(ctx, body, project.packId);
+    ctx.send(201, result);
+  });
+
+  /**
+   * The same extraction, without a project: the library's own entry point.
+   * The style borrows the stage of whichever pack is chosen as its base.
+   */
+  router.post("/api/style/extract", async (ctx) => {
+    const body = await ctx.body<ExtractBody>();
+    const baseId = body.basePackId?.trim();
+    const base = baseId || (await listPacks(config.packsDir))[0]?.id;
+    if (!base) throw new HttpError(409, "لا توجد حزمة أساس — استورد حزمة أولاً");
+    const result = await extractStylePack(ctx, body, base);
+    ctx.send(201, result);
+  });
+}
+
+interface ExtractBody {
+  name?: string;
+  basePackId?: string;
+  measurement?: Partial<ReferenceMeasurement>;
+  frames?: ReferenceFrame[];
+}
+
+/**
+ * Take the measured reference and produce a style pack.
+ *
+ * The new pack borrows the stage (page.html, engine, fonts, assets) from the
+ * base pack, so a style extracted here can render a film immediately instead of
+ * being a document nobody can run.
+ */
+async function extractStylePack(
+  ctx: { req: { headers: Record<string, string | string[] | undefined> } },
+  body: ExtractBody,
+  projectPackId: string,
+): Promise<{ pack: unknown; styleId: string; read: Awaited<ReturnType<typeof readReferenceStyle>> }> {
     const raw = body.measurement;
     if (!raw || typeof raw !== "object") throw new HttpError(400, "لا توجد قياسات — شغّل التحليل من الواجهة");
     const measurement: ReferenceMeasurement = {
@@ -163,7 +186,7 @@ export function registerStyleRoutes(router: Router): void {
       throw error as Error;
     }
 
-    const baseId = body.basePackId?.trim() || project.packId;
+    const baseId = body.basePackId?.trim() || projectPackId;
     const baseDir = path.join(config.packsDir, baseId);
     const base = await loadPack(baseDir).catch(() => {
       throw new HttpError(409, `الحزمة الأساس ${baseId} غير موجودة — استورد حزمة أولاً`);
@@ -226,6 +249,5 @@ window.STYLE = {
     await mirrorPack(styleId);
     const pack = await loadPack(dir);
     const { dir: _dir, ...rest } = pack;
-    send(201, { pack: rest, styleId, read });
-  });
+    return { pack: rest, styleId, read };
 }

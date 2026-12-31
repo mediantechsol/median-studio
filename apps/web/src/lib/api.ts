@@ -124,6 +124,29 @@ export const api = {
 
   packArchiveUrl: (id: string): string => `/api/packs/${id}/archive`,
 
+  renderLocal: (id: string): Promise<{ renderId: string; status: string; durationSec: number }> =>
+    fetch(`/api/projects/${id}/render-local`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
+      json<{ renderId: string; status: string; durationSec: number }>(r),
+    ),
+
+  localRenders: (id: string): Promise<{
+    renders: Array<{ renderId: string; status: "running" | "ready" | "failed"; bytes: number | null; durationSec: number; log: string }>;
+  }> => fetch(`/api/projects/${id}/renders-local`).then((r) => json<{ renders: Array<{ renderId: string; status: "running" | "ready" | "failed"; bytes: number | null; durationSec: number; log: string }> }>(r)),
+
+  localRenderUrl: (id: string, renderId: string): string => `/api/projects/${id}/render-file/${renderId}`,
+
+  extractStyleFromReference: (body: {
+    name?: string;
+    basePackId?: string;
+    measurement: unknown;
+    frames: Array<{ mimeType: string; data: string }>;
+  }): Promise<{ pack: InstalledPack; styleId: string }> =>
+    fetch("/api/style/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...modelHeaders() },
+      body: JSON.stringify(body),
+    }).then((r) => json<{ pack: InstalledPack; styleId: string }>(r)),
+
   deletePack: (id: string): Promise<{ deleted: boolean }> =>
     fetch(`/api/packs/${id}`, { method: "DELETE" }).then((r) => json<{ deleted: boolean }>(r)),
 };
