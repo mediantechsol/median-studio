@@ -50,13 +50,22 @@ async function buildScenes() {
       .filter((other) => other.index !== item.index && Math.abs(other.index - item.index) === 1)
       .map((other) => `#${other.index}: ${other.archetype}`)
       .join(" | ");
-    const response = await fetch(`${origin}/api/projects/${projectId}/scene`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ index: item.index, plan: item, neighbours }),
-    });
-    if (!response.ok) {
-      failed.push(`${item.index}: ${await response.text()}`);
+    // A busy model is a wait, not a dead film: retry this scene before failing.
+    let response = null;
+    let detail = "";
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      response = await fetch(`${origin}/api/projects/${projectId}/scene`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ index: item.index, plan: item, neighbours }),
+      });
+      if (response.ok) break;
+      detail = await response.text();
+      console.log(`scene ${item.index} attempt ${attempt} failed: ${detail.slice(0, 120)}`);
+      if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 15000 * attempt));
+    }
+    if (!response || !response.ok) {
+      failed.push(`${item.index}: ${detail}`);
       continue;
     }
     const { code } = await response.json();
