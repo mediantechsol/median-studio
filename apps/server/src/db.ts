@@ -73,6 +73,20 @@ export function ensureDbSchema(): Promise<void> {
          )`,
       );
       await sql.query(
+        `create table if not exists renders (
+           render_id text primary key,
+           project_id text not null,
+           status text not null,
+           scenes_code text,
+           path text,
+           duration_sec double precision,
+           bytes bigint,
+           log text,
+           created_at timestamptz not null default now(),
+           updated_at timestamptz not null default now()
+         )`,
+      );
+      await sql.query(
         `create table if not exists pack_files (
            pack_id text not null,
            path text not null,
@@ -245,4 +259,75 @@ export async function dbListPackFiles(packId: string): Promise<PackFileRow[]> {
 export async function dbDeletePack(packId: string): Promise<void> {
   await ensureDbSchema();
   await client().query(`delete from pack_files where pack_id = $1`, [packId]);
+}
+
+// ---- renders -------------------------------------------------------------
+
+export interface RenderRow {
+  render_id: string;
+  project_id: string;
+  status: "queued" | "rendering" | "ready" | "failed";
+  scenes_code: string | null;
+  path: string | null;
+  duration_sec: number | null;
+  bytes: number | null;
+  log: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function dbPutRender(row: RenderRow): Promise<void> {
+  await ensureDbSchema();
+  await client().query(
+    `insert into renders (render_id, project_id, status, scenes_code, path, duration_sec, bytes, log, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+     on conflict (render_id) do update set
+       status = excluded.status, path = excluded.path, duration_sec = excluded.duration_sec,
+       bytes = excluded.bytes, log = excluded.log, updated_at = now()`,
+    [row.render_id, row.project_id, row.status, row.scenes_code, row.path, row.duration_sec, row.bytes, row.log],
+  );
+}
+
+export async function dbListRenders(projectId: string): Promise<RenderRow[]> {
+  await ensureDbSchema();
+  const rows = (await client().query(
+    `select render_id, project_id, status, scenes_code, path, duration_sec, bytes, log, created_at, updated_at
+     from renders where project_id = $1 order by created_at desc limit 20`,
+    [projectId],
+  )) as Row[];
+  return rows.map((row) => ({
+    render_id: String(row.render_id),
+    project_id: String(row.project_id),
+    status: row.status as RenderRow["status"],
+    scenes_code: (row.scenes_code as string) ?? null,
+    path: (row.path as string) ?? null,
+    duration_sec: row.duration_sec === null ? null : Number(row.duration_sec),
+    bytes: row.bytes === null ? null : Number(row.bytes),
+    log: (row.log as string) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  }));
+}
+
+export async function dbGetRender(renderId: string): Promise<RenderRow | null> {
+  await ensureDbSchema();
+  const rows = (await client().query(
+    `select render_id, project_id, status, scenes_code, path, duration_sec, bytes, log, created_at, updated_at
+     from renders where render_id = $1 limit 1`,
+    [renderId],
+  )) as Row[];
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    render_id: String(row.render_id),
+    project_id: String(row.project_id),
+    status: row.status as RenderRow["status"],
+    scenes_code: (row.scenes_code as string) ?? null,
+    path: (row.path as string) ?? null,
+    duration_sec: row.duration_sec === null ? null : Number(row.duration_sec),
+    bytes: row.bytes === null ? null : Number(row.bytes),
+    log: (row.log as string) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
 }

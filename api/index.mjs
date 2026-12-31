@@ -151,8 +151,8 @@ var PACK_FORMAT_VERSION = 1;
 var HEX = /^#[0-9a-fA-F]{6}$/;
 function validateManifest(manifest, exists2) {
   const issues = [];
-  const need = (code, message, path13) => {
-    issues.push(path13 === void 0 ? { code, message } : { code, message, path: path13 });
+  const need = (code, message, path14) => {
+    issues.push(path14 === void 0 ? { code, message } : { code, message, path: path14 });
   };
   if (manifest.formatVersion !== 1) need("pack.format", "unsupported pack format version");
   if (!manifest.id.trim()) need("pack.id", "pack id is empty");
@@ -171,9 +171,9 @@ function validateManifest(manifest, exists2) {
     );
   }
   if (manifest.engine.motionLibPath) required.push(["engine.motionLibPath", manifest.engine.motionLibPath]);
-  for (const [field, path13] of required) {
-    if (!path13) need("pack.missing-field", `${field} is required`, field);
-    else if (!exists2(path13)) need("pack.missing-file", `${field} points at a missing file`, path13);
+  for (const [field, path14] of required) {
+    if (!path14) need("pack.missing-field", `${field} is required`, field);
+    else if (!exists2(path14)) need("pack.missing-file", `${field} points at a missing file`, path14);
   }
   for (const font of manifest.fonts) {
     if (!exists2(font)) need("pack.missing-file", "font file is missing", font);
@@ -1752,6 +1752,119 @@ async function zipDirectory(dir) {
   };
   await walk2(dir, "");
   return zipSync(files, { level: 6 });
+}
+
+// packages/engine/src/scenes.ts
+var ENDPOINT2 = "https://generativelanguage.googleapis.com/v1beta/models";
+var SYSTEM = [
+  "\u0623\u0646\u062A \u0645\u062E\u0631\u062C \u0645\u0648\u0634\u0646 \u062C\u0631\u0627\u0641\u064A\u0643\u0633 \u062A\u0646\u0641\u064A\u0630\u064A \u0641\u064A \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648.",
+  "\u062A\u0643\u062A\u0628 \u0645\u0644\u0641 scenes.js \u0648\u0627\u062D\u062F\u0627\u064B \u064A\u064F\u062D\u0645\u064E\u0651\u0644 \u062F\u0627\u062E\u0644 \u0645\u0633\u0631\u062D \u0627\u0644\u062D\u0632\u0645\u0629 (HTML + GSAP) \u0648\u064A\u0631\u0633\u0645 \u0627\u0644\u0641\u064A\u0644\u0645 \u0643\u0627\u0645\u0644\u0627\u064B.",
+  "",
+  "\u0627\u0644\u0639\u0642\u062F \u0627\u0644\u0645\u0644\u0632\u0645:",
+  "- \u0627\u0644\u0645\u0644\u0641 IIFE \u0639\u0627\u062F\u064A (\u0644\u0627 import \u0648\u0644\u0627 export \u0648\u0644\u0627 require).",
+  "- \u064A\u0642\u0631\u0623 \u0627\u0644\u0642\u064A\u0645 \u0645\u0646 window.STYLE \u0648window.BRAND \u0648window.SCENE_CFG \u0625\u0646 \u0648\u064F\u062C\u062F\u062A\u060C \u0648\u0644\u0627 \u064A\u064F\u062B\u0628\u0651\u062A \u0623\u0631\u0642\u0627\u0645 \u0627\u0644\u0633\u062A\u0627\u064A\u0644 \u064A\u062F\u0648\u064A\u0627\u064B.",
+  "- \u064A\u0628\u0646\u064A \u062E\u0637\u0627\u064B \u0632\u0645\u0646\u064A\u0627\u064B \u0648\u0627\u062D\u062F\u0627\u064B \u0628\u0640GSAP: const tl = gsap.timeline({paused:true}).",
+  "- \u0641\u064A \u0622\u062E\u0631 \u0633\u0637\u0631 \u064A\u0633\u062A\u062F\u0639\u064A: window.__finish(<\u0645\u062F\u0629 \u0627\u0644\u0641\u064A\u0644\u0645 \u0628\u0627\u0644\u062B\u0648\u0627\u0646\u064A>).",
+  "- \u0644\u0627 \u0634\u0628\u0643\u0629: \u0645\u0645\u0646\u0648\u0639 fetch \u0623\u0648 XMLHttpRequest \u0623\u0648 import() \u0623\u0648 document.write \u0623\u0648 eval.",
+  "- \u0644\u0627 \u0635\u0648\u062A: \u0627\u0644\u0635\u0648\u062A \u064A\u064F\u062E\u0644\u0637 \u062E\u0627\u0631\u062C\u064A\u0627\u064B. \u0627\u0643\u062A\u0628 \u0627\u0644\u0635\u0648\u0631\u0629 \u0641\u0642\u0637.",
+  "- \u0643\u0644 \u0645\u0634\u0647\u062F \u0641\u064A \u0627\u0644\u0648\u0631\u0642\u0629 \u0644\u0647 \u0643\u062A\u0644\u0629 \u0648\u0627\u0636\u062D\u0629 \u062A\u0628\u062F\u0623 \u0648\u062A\u0646\u062A\u0647\u064A \u0639\u0646\u062F \u062A\u0648\u0642\u064A\u062A\u0647 (startSec/endSec)\u061B \u0627\u0644\u0646\u0635 \u0627\u0644\u0638\u0627\u0647\u0631 \u064A\u0638\u0647\u0631 \u0628\u0643\u0644\u0645\u0629 \u0643\u0644\u0645\u0629 \u0628\u062A\u0648\u0642\u064A\u062A \u0627\u0644\u0643\u0644\u0645\u0627\u062A \u0625\u0646 \u0648\u064F\u062C\u062F.",
+  "- \u0627\u0633\u062A\u062E\u062F\u0645 \u0639\u0646\u0627\u0635\u0631 \u062D\u0642\u064A\u0642\u064A\u0629 \u0645\u0631\u0633\u0648\u0645\u0629 \u0628\u0640DOM/SVG (\u0623\u0634\u0643\u0627\u0644\u060C \u0643\u0631\u0648\u062A\u060C \u062E\u0637\u0648\u0637\u060C \u062F\u0648\u0627\u0626\u0631) \u0643\u0645\u0627 \u062A\u0641\u0639\u0644 \u0627\u0644\u062D\u0632\u0645\u0629\u060C \u0644\u0627 \u0646\u0635\u0648\u0635 \u0641\u0642\u0637.",
+  "- \u0627\u0644\u0627\u062A\u062C\u0627\u0647 RTL \u0648\u0627\u0644\u0639\u0631\u0628\u064A\u0629: \u0627\u0644\u0646\u0635\u0648\u0635 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A \u0641\u064A \u0627\u0644\u0648\u0631\u0642\u0629\u060C \u0628\u0644\u0627 \u062A\u0631\u062C\u0645\u0629 \u0648\u0644\u0627 \u062A\u062D\u0648\u064A\u0644.",
+  "",
+  "\u0623\u0639\u0650\u062F \u0627\u0644\u0643\u0648\u062F \u0641\u0642\u0637\u060C \u0628\u0644\u0627 \u0634\u0631\u062D\u060C \u062F\u0627\u062E\u0644 \u0643\u062A\u0644\u0629 \u0643\u0648\u062F \u0648\u0627\u062D\u062F\u0629 \u062A\u0628\u062F\u0623 \u0628\u0640 js."
+].join("\n");
+function validateSceneCode(code) {
+  const issues = [];
+  if (!code.trim()) issues.push("\u0627\u0644\u0643\u0648\u062F \u0641\u0627\u0631\u063A");
+  if (!/window\.__finish\s*\(/.test(code)) issues.push("\u0644\u0627 \u064A\u0633\u062A\u062F\u0639\u064A window.__finish");
+  for (const banned of ["fetch(", "XMLHttpRequest", "import(", "document.write", "eval("]) {
+    if (code.includes(banned)) issues.push(`\u064A\u0633\u062A\u062E\u062F\u0645 ${banned} \u0648\u0647\u0648 \u0645\u0645\u0646\u0648\u0639`);
+  }
+  if (code.length > 4e5) issues.push("\u0627\u0644\u0643\u0648\u062F \u0623\u0643\u0628\u0631 \u0645\u0646 \u0627\u0644\u062D\u062F");
+  if (issues.length === 0) {
+    try {
+      new Function(code);
+    } catch (error) {
+      issues.push(`\u062E\u0637\u0623 \u0646\u062D\u0648\u064A: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+function durationFromCode(code) {
+  const matches = [...code.matchAll(/window\.__finish\s*\(\s*([0-9.]+)\s*\)/g)];
+  const last = matches.at(-1);
+  const value = last ? Number(last[1]) : 0;
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+function stripFence(text) {
+  const fenced = /```(?:js|javascript)?\s*\n([\s\S]*?)```/.exec(text);
+  return (fenced?.[1] ?? text).trim();
+}
+async function generate(apiKey, model, prompt, temperature) {
+  const url = `${ENDPOINT2}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature, maxOutputTokens: 32768 }
+    })
+  });
+  const payload = await response.json();
+  if (!response.ok || payload.error) {
+    throw new ModelError(payload.error?.message ?? `model call failed (${response.status})`, response.status);
+  }
+  const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
+  if (!text.trim()) throw new ModelError("\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0623\u0639\u0627\u062F \u0625\u062C\u0627\u0628\u0629 \u0641\u0627\u0631\u063A\u0629");
+  return text;
+}
+var endOfSheet = (sheet) => sheet.scenes.reduce((last, scene) => Math.max(last, scene.endSec), 0);
+function promptFor(input) {
+  const scenes = input.sheet.scenes.map(
+    (scene) => `#${scene.index} ${scene.startSec.toFixed(2)}\u2013${scene.endSec.toFixed(2)}s | \u0646\u0635: ${JSON.stringify(scene.onScreenText)} | \u0641\u0643\u0631\u0629: ${scene.idea.object} / ${scene.idea.action} / ${scene.idea.result} | \u0639\u0646\u0627\u0635\u0631: ${scene.elements.map((el) => el.name).join(", ") || "\u0627\u062E\u062A\u0631\u0647\u0627"} | \u0627\u0646\u062A\u0642\u0627\u0644: ${scene.transition} | \u0644\u0648\u0646: ${scene.accentColor}`
+  ).join("\n");
+  return `${SYSTEM}
+
+## \u0627\u0644\u062D\u0632\u0645\u0629
+\u0627\u0644\u0645\u0642\u0627\u0633: ${input.canvas.width}\xD7${input.canvas.height} \u0639\u0646\u062F ${input.canvas.fps} \u0625\u0637\u0627\u0631\u0627\u064B.
+
+### \u0645\u0648\u0627\u0635\u0641\u0629 \u0627\u0644\u0633\u062A\u0627\u064A\u0644
+${input.specSource.slice(0, 12e3)}
+
+### \u062B\u0648\u0627\u0628\u062A \u0627\u0644\u062D\u0632\u0645\u0629 (window.STYLE / BRAND / SCENE_CFG)
+\`\`\`js
+${input.constantsSource.slice(0, 24e3)}
+\`\`\`
+${input.motionLibSource ? `
+### \u0645\u0643\u062A\u0628\u0629 \u0627\u0644\u062D\u0631\u0643\u0629 \u0627\u0644\u0645\u062A\u0627\u062D\u0629
+\`\`\`js
+${input.motionLibSource.slice(0, 12e3)}
+\`\`\`
+` : ""}
+## \u0648\u0631\u0642\u0629 \u0627\u0644\u0625\u062E\u0631\u0627\u062C (${input.sheet.scenes.length} \u0645\u0634\u0647\u062F\u0627\u064B\u060C \u062A\u0646\u062A\u0647\u064A \u0639\u0646\u062F ${endOfSheet(input.sheet).toFixed(2)}s)
+${scenes}
+
+\u0627\u0643\u062A\u0628 scenes.js \u0627\u0644\u0622\u0646.`;
+}
+async function writeSceneCode(config2, input) {
+  const prompt = promptFor(input);
+  let code = stripFence(await generate(config2.apiKey, config2.model, prompt, 0.7));
+  let check = validateSceneCode(code);
+  if (!check.ok) {
+    const repair = `${prompt}
+
+## \u0645\u062D\u0627\u0648\u0644\u062A\u0643 \u0627\u0644\u0633\u0627\u0628\u0642\u0629 \u0631\u064F\u0641\u0636\u062A
+${check.issues.map((issue) => `- ${issue}`).join("\n")}
+\u0623\u0639\u0650\u062F \u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0645\u0644\u0641 \u0643\u0627\u0645\u0644\u0627\u064B \u0628\u0644\u0627 \u062A\u0643\u0631\u0627\u0631 \u0627\u0644\u062E\u0637\u0623.
+
+\`\`\`js
+${code.slice(0, 2e4)}
+\`\`\``;
+    code = stripFence(await generate(config2.apiKey, config2.model, repair, 0.3));
+    check = validateSceneCode(code);
+  }
+  if (!check.ok) throw new ModelError(`\u0643\u0648\u062F \u0627\u0644\u0645\u0634\u0627\u0647\u062F \u0644\u0645 \u064A\u062C\u062A\u0632 \u0627\u0644\u0641\u062D\u0635: ${check.issues.join("\u061B ")}`);
+  return { code, durationSec: durationFromCode(code) };
 }
 
 // apps/server/src/config.ts
@@ -7136,6 +7249,20 @@ function ensureDbSchema() {
          )`
       );
       await sql.query(
+        `create table if not exists renders (
+           render_id text primary key,
+           project_id text not null,
+           status text not null,
+           scenes_code text,
+           path text,
+           duration_sec double precision,
+           bytes bigint,
+           log text,
+           created_at timestamptz not null default now(),
+           updated_at timestamptz not null default now()
+         )`
+      );
+      await sql.query(
         `create table if not exists pack_files (
            pack_id text not null,
            path text not null,
@@ -7259,6 +7386,37 @@ async function dbListPackFiles(packId) {
     mime: String(row.mime),
     data: String(row.data),
     bytes: Number(row.bytes)
+  }));
+}
+async function dbPutRender(row) {
+  await ensureDbSchema();
+  await client().query(
+    `insert into renders (render_id, project_id, status, scenes_code, path, duration_sec, bytes, log, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+     on conflict (render_id) do update set
+       status = excluded.status, path = excluded.path, duration_sec = excluded.duration_sec,
+       bytes = excluded.bytes, log = excluded.log, updated_at = now()`,
+    [row.render_id, row.project_id, row.status, row.scenes_code, row.path, row.duration_sec, row.bytes, row.log]
+  );
+}
+async function dbListRenders(projectId) {
+  await ensureDbSchema();
+  const rows = await client().query(
+    `select render_id, project_id, status, scenes_code, path, duration_sec, bytes, log, created_at, updated_at
+     from renders where project_id = $1 order by created_at desc limit 20`,
+    [projectId]
+  );
+  return rows.map((row) => ({
+    render_id: String(row.render_id),
+    project_id: String(row.project_id),
+    status: row.status,
+    scenes_code: row.scenes_code ?? null,
+    path: row.path ?? null,
+    duration_sec: row.duration_sec === null ? null : Number(row.duration_sec),
+    bytes: row.bytes === null ? null : Number(row.bytes),
+    log: row.log ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at)
   }));
 }
 
@@ -7398,6 +7556,11 @@ async function readSheetOrNull(id) {
   } catch {
     return null;
   }
+}
+async function readSheet(id) {
+  const sheet = await readSheetOrNull(id);
+  if (!sheet) throw new HttpError(404, "this project has no director sheet yet");
+  return sheet;
 }
 async function writeSheet(id, sheet) {
   const meta = await getProject(id);
@@ -7928,6 +8091,125 @@ function registerAiRoutes(router2) {
   });
 }
 
+// apps/server/src/routes/worker.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
+import path12 from "node:path";
+import { promises as fs10 } from "node:fs";
+var REPO = process.env.GITHUB_REPO ?? "mediantechsol/median-studio";
+var WORKFLOW_BRANCH = process.env.RENDERS_BRANCH ?? "renders";
+function githubToken() {
+  const token = process.env.GITHUB_TOKEN?.trim();
+  if (!token) throw new HttpError(412, "GITHUB_TOKEN \u063A\u064A\u0631 \u0645\u0636\u0628\u0648\u0637 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645");
+  return token;
+}
+function modelConfig2(ctx) {
+  const headerKey = ctx.req.headers["x-model-key"];
+  const apiKey = typeof headerKey === "string" && headerKey.trim() || process.env.GEMINI_API_KEY || "";
+  if (!apiKey) throw new HttpError(412, "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0641\u062A\u0627\u062D \u0646\u0645\u0648\u0630\u062C. \u0623\u0636\u0650\u0641\u0647 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u2190 \u0627\u0644\u0646\u0645\u0627\u0630\u062C.");
+  const headerModel = ctx.req.headers["x-model-name"];
+  const model = typeof headerModel === "string" && headerModel.trim() || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  return { apiKey, model };
+}
+async function publishedUrl(renderId) {
+  const response = await fetch(`https://api.github.com/repos/${REPO}/contents/renders/${renderId}.mp4?ref=${WORKFLOW_BRANCH}`, {
+    headers: { authorization: `Bearer ${githubToken()}`, accept: "application/vnd.github+json" }
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) return null;
+  const payload = await response.json();
+  return payload.download_url ?? null;
+}
+function registerWorkerRoutes(router2) {
+  router2.post("/api/projects/:id/render", async (ctx) => {
+    const { params, send } = ctx;
+    const id = params.id ?? "";
+    if (!dbEnabled()) throw new HttpError(503, "\u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u063A\u064A\u0631 \u0645\u0636\u0628\u0648\u0637\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u0633\u062C\u064A\u0644 \u0645\u0647\u0645\u0629 \u0631\u0646\u062F\u0631");
+    const project = await getProject(id);
+    const sheet = await readSheet(id);
+    const source = await readSource(id, "voiceover");
+    if (!source) throw new HttpError(409, "\u0627\u0631\u0641\u0639 \u0627\u0644\u062A\u0639\u0644\u064A\u0642 \u0627\u0644\u0635\u0648\u062A\u064A \u0623\u0648\u0644\u0627\u064B");
+    const pack = await loadPack(path12.join(config.packsDir, project.packId));
+    const read = async (relative) => {
+      const bytes = await fs10.readFile(path12.join(config.packsDir, project.packId, relative)).catch(() => null);
+      return bytes ? bytes.toString("utf8") : "";
+    };
+    const model = modelConfig2(ctx);
+    const scenes = await writeSceneCode(model, {
+      sheet,
+      specSource: await read(pack.style.specPath),
+      constantsSource: `${await read(pack.style.constantsPath)}
+${await read("engine/scenes.constants.js")}`,
+      motionLibSource: pack.engine.motionLibPath ? await read(pack.engine.motionLibPath) : void 0,
+      canvas: project.canvas
+    });
+    const check = validateSceneCode(scenes.code);
+    if (!check.ok) throw new HttpError(422, `\u0643\u0648\u062F \u0627\u0644\u0645\u0634\u0627\u0647\u062F \u0644\u0645 \u064A\u062C\u062A\u0632 \u0627\u0644\u0641\u062D\u0635: ${check.issues.join("\u061B ")}`);
+    const renderId = randomUUID3();
+    const audioUrl = `${process.env.PUBLIC_ORIGIN ?? "https://median-studio-sepia.vercel.app"}/api/projects/${id}/source/voiceover`;
+    const row = {
+      render_id: renderId,
+      project_id: id,
+      status: "queued",
+      scenes_code: scenes.code,
+      path: null,
+      duration_sec: scenes.durationSec,
+      bytes: null,
+      log: null,
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await dbPutRender(row);
+    const dispatch = await fetch(`https://api.github.com/repos/${REPO}/dispatches`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${githubToken()}`,
+        accept: "application/vnd.github+json",
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        event_type: "render-reel",
+        client_payload: {
+          renderId,
+          packId: project.packId,
+          scenesCode: scenes.code,
+          audioUrl,
+          width: project.canvas.width,
+          height: project.canvas.height,
+          fps: project.canvas.fps
+        }
+      })
+    });
+    if (!dispatch.ok) {
+      const detail = await dispatch.text();
+      await dbPutRender({ ...row, status: "failed", log: `dispatch ${dispatch.status}: ${detail.slice(0, 400)}` });
+      throw new HttpError(502, `\u062A\u0639\u0630\u0651\u0631 \u0625\u0637\u0644\u0627\u0642 \u0627\u0644\u0639\u0627\u0645\u0644: ${dispatch.status}`);
+    }
+    send(201, { renderId, status: "queued", durationSec: scenes.durationSec });
+  });
+  router2.get("/api/projects/:id/renders", async ({ params, send }) => {
+    const id = params.id ?? "";
+    if (!dbEnabled()) {
+      send(200, { renders: [] });
+      return;
+    }
+    const rows = await dbListRenders(id);
+    const refreshed = [];
+    for (const row of rows) {
+      if (row.status === "queued" || row.status === "rendering") {
+        const url = await publishedUrl(row.render_id).catch(() => null);
+        if (url) {
+          const next = { ...row, status: "ready", path: url };
+          await dbPutRender(next);
+          refreshed.push(next);
+          continue;
+        }
+      }
+      refreshed.push(row);
+    }
+    send(200, { renders: refreshed.map(({ scenes_code: _code, ...rest }) => rest) });
+  });
+}
+
 // apps/server/src/demo.ts
 function silentWav(seconds, sampleRate = 8e3) {
   const samples = seconds * sampleRate;
@@ -8033,18 +8315,18 @@ function ensureDemoProject() {
 }
 
 // apps/server/src/packs-boot.ts
-import { promises as fs10 } from "node:fs";
-import path12 from "node:path";
+import { promises as fs11 } from "node:fs";
+import path13 from "node:path";
 async function seedBundledPacks() {
   if (config.packsDir === config.bundledPacksDir) return;
   if (!await exists(config.bundledPacksDir)) return;
-  await fs10.mkdir(config.packsDir, { recursive: true });
-  const entries = await fs10.readdir(config.bundledPacksDir, { withFileTypes: true });
+  await fs11.mkdir(config.packsDir, { recursive: true });
+  const entries = await fs11.readdir(config.bundledPacksDir, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const target = path12.join(config.packsDir, entry.name);
+    const target = path13.join(config.packsDir, entry.name);
     if (await exists(target)) continue;
-    await fs10.cp(path12.join(config.bundledPacksDir, entry.name), target, { recursive: true, dereference: true });
+    await fs11.cp(path13.join(config.bundledPacksDir, entry.name), target, { recursive: true, dereference: true });
   }
 }
 
@@ -8057,6 +8339,7 @@ registerPackRoutes(router);
 registerProjectRoutes(router);
 registerSettingsRoutes(router);
 registerAiRoutes(router);
+registerWorkerRoutes(router);
 function preReadBody(req) {
   const body = req.body;
   if (body === void 0 || body === null) return void 0;

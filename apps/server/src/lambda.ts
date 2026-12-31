@@ -11,6 +11,7 @@ import { registerPackRoutes } from "./routes/packs.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerAiRoutes } from "./routes/ai.js";
+import { registerWorkerRoutes } from "./routes/worker.js";
 import { config } from "./config.js";
 import { ensureDemoProject } from "./demo.js";
 import { hydratePacks } from "./pack-sync.js";
@@ -26,6 +27,7 @@ registerPackRoutes(router);
 registerProjectRoutes(router);
 registerSettingsRoutes(router);
 registerAiRoutes(router);
+registerWorkerRoutes(router);
 
 interface VercelRequest extends IncomingMessage {
   body?: unknown;
