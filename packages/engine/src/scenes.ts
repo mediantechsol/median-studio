@@ -23,8 +23,10 @@ export interface SceneCodeInput {
 
 export interface SceneCodeResult {
   code: string;
-  /** Seconds the timeline claims, read from `__finish(...)`. */
+  /** Seconds the timeline claims, read from `__duration`. */
   durationSec: number;
+  /** Scenes the model could not produce a valid block for; reported, not hidden. */
+  failedScenes?: number[];
 }
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -49,6 +51,16 @@ const SYSTEM = [
   "- استخدم عناصر حقيقية مرسومة بـDOM/SVG (أشكال، كروت، خطوط، دوائر) كما تفعل الحزمة، لا نصوص فقط.",
   "- الاتجاه RTL والعربية: النصوص العربية كما هي في الورقة، بلا ترجمة ولا تحويل.",
   "",
+  "",
+  "## قواعد الإخراج (تُفحص قبل القبول)",
+  "1. لا تتكرر التركيبة: كل مشهد يستخدم نمطاً بصرياً مختلفاً عن جاره — نص ملء الشاشة، شقّ عمودي، دائرة تقتحم، عدّاد، كرت داخل كرت، مسح أفقي، تكبير عبر العنصر، شبكة تتحرك، ظلّ طويل، انزلاق طبقتين.",
+  "2. الكاميرا لا تسكن: كل مشهد فيه حركة مستمرة على المسرح كله (تكبير بطيء، انزياح، دوران خفيف) — لا كرت ثابت في المنتصف مئة ثانية.",
+  "3. الخلفية حيّة: عنصر متحرك واحد على الأقل في كل مشهد (شبكة تنجرف، تدرّج يتنفّس، أشكال عائمة، حبيبات تتحرك).",
+  "4. الانتقال يتغيّر: whip، مسح، تكبير عبر، قطع حاد — لا قطع واحد لكل المشاهد.",
+  "5. العنصر المميز (الأيقونة/الشكل) يتصرّف: يدخل بحركة، يتشكّل، يتضخّم، ينقسم — لا يظهر جاهزاً ساكناً.",
+  "6. الكلمات تظهر بتوقيت التفريغ، وتُبرز الكلمة المنطوقة (لون/وزن/مقياس) لا مجرد ظهور.",
+  "7. ممنوع أن يكون الفيلم كله نفس المسافة البصرية: بدّل بين القريب جداً والمتوسط والواسع.",
+  "",
   "أعِد الكود فقط، بلا شرح، داخل كتلة كود واحدة تبدأ بـ js.",
 ].join("\n");
 
@@ -68,6 +80,7 @@ export function validateSceneCode(code: string): { ok: boolean; issues: string[]
     if (code.includes(banned)) issues.push(`يستخدم ${banned} وهو ممنوع`);
   }
   if (code.length > 400_000) issues.push("الكود أكبر من الحد");
+  if (/^\s*js\s*$/m.test(code)) issues.push("سطر js متبقٍ من كتلة الكود");
   if (issues.length === 0) {
     try {
       // Compiles the source without running it: a syntax error is caught here.
@@ -88,7 +101,13 @@ function durationFromCode(code: string): number {
 
 function stripFence(text: string): string {
   const fenced = /```(?:js|javascript)?\s*\n([\s\S]*?)```/.exec(text);
-  return (fenced?.[1] ?? text).trim();
+  if (fenced?.[1]) return fenced[1].trim();
+  // No closing fence: drop any opening fence line, including one glued to code.
+  return text
+    .replace(/^\s*```[a-zA-Z]*\s*$/gm, "")
+    .replace(/```[a-zA-Z]*/g, "")
+    .replace(/^\s*js\s*$/gm, "")
+    .trim();
 }
 
 async function generate(apiKey: string, model: string, prompt: string, temperature: number): Promise<string> {
@@ -106,7 +125,16 @@ async function generate(apiKey: string, model: string, prompt: string, temperatu
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
   if (!response.ok || payload.error) {
-    throw new ModelError(payload.error?.message ?? `model call failed (${response.status})`, response.status);
+    const message = payload.error?.message ?? `model call failed (${response.status})`;
+    // The free tier allows a handful of requests a minute; wait it out instead
+    // of failing a whole film because scene 12 came a second too early.
+    const transient = response.status === 429 || response.status >= 500 || /quota|rate limit|high demand/i.test(message);
+    if (transient) {
+      const wait = Number(/retry in ([0-9.]+)s/i.exec(message)?.[1] ?? (response.status >= 500 ? 4 : 8));
+      await new Promise((resolve) => setTimeout(resolve, Math.min(60, Math.ceil(wait) + 1) * 1000));
+      throw new ModelError(message, response.status >= 500 ? 503 : 429);
+    }
+    throw new ModelError(message, response.status);
   }
   const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
   if (!text.trim()) throw new ModelError("النموذج أعاد إجابة فارغة");
@@ -140,6 +168,177 @@ ${input.motionLibSource ? `\n### مكتبة الحركة المتاحة\n\`\`\`j
 ${scenes}
 
 اكتب scenes.js الآن.`;
+}
+
+const SCENE_BLOCK_SYSTEM = [
+  "أنت مخرج موشن جرافيكس تنفيذي في ميديان ستوديو.",
+  "تكتب مشهداً واحداً فقط كدالة JS مستقلة تُضاف إلى خط زمني موجود.",
+  "",
+  "العقد:",
+  "- الدالة: window.__SCENE_<INDEX> = function (tl, at, S, B) { ... };",
+  "- tl خط GSAP زمني قائم، at ثانية بداية المشهد على الخط. كل الحركة تُضاف بإزاحات at + <ثانية داخل المشهد>.",
+  "- S ثوابت الستايل، B لوحة العلامة. لا تُثبّت أرقاماً يدوياً إن كانت في S.",
+  "- ابنِ عناصر DOM/SVG بنفسك وأضفها إلى document.getElementById('stage')، وأزل ما أضفته عند نهاية المشهد (tl.set أو onComplete) كي لا تتراكم.",
+  "- حركة مستمرة: الكاميرا أو الخلفية تتحرك خلال المشهد كله، لا شيء ساكن.",
+  "- كل قراءة من S محمية بقيمة بديلة: const v = (S.g && S.g.key) ?? <رقم معقول>; لا تقرأ مساراً غير مذكور في مفاتيح الثوابت.",
+  "- لا تفترض عناصر جاهزة في الصفحة إلا stage؛ أنشئ كل ما تحتاجه بنفسك.",
+  "- ممنوع fetch أو import() أو document.write أو eval. لا صوت.",
+  "",
+  "أعِد الكود فقط داخل كتلة واحدة تبدأ بـ js.",
+].join("\n");
+
+/** The exact constant paths the pack defines, so the model stops inventing keys. */
+function constantKeys(source: string): string {
+  const paths = new Set<string>();
+  for (const match of source.matchAll(/([A-Za-z_$][\w$]*)\s*:\s*\{/g)) if (match[1]) paths.add(match[1]);
+  for (const match of source.matchAll(/([A-Za-z_$][\w$]*)\s*:\s*(-?[0-9.]+)/g)) if (match[1]) paths.add(match[1]);
+  return [...paths].slice(0, 120).join(", ");
+}
+
+function blockPrompt(input: SceneCodeInput, sceneIndex: number, neighbours: string): string {
+  const scene = input.sheet.scenes.find((candidate) => candidate.index === sceneIndex);
+  if (!scene) throw new ModelError(`المشهد ${sceneIndex} غير موجود`);
+  return `${SCENE_BLOCK_SYSTEM}
+
+## الحزمة
+المقاس ${input.canvas.width}×${input.canvas.height} عند ${input.canvas.fps} إطاراً.
+### مفاتيح الثوابت الموجودة فعلاً (لا تخترع غيرها)
+${constantKeys(input.constantsSource)}
+
+### الثوابت
+\`\`\`js
+${input.constantsSource.slice(0, 18_000)}
+\`\`\`
+${input.motionLibSource ? `### أمثلة من تنفيذ الحزمة نفسها\n\`\`\`js\n${input.motionLibSource.slice(0, 8_000)}\n\`\`\`\n` : ""}
+## المشهد المطلوب
+رقمه ${scene.index} · من ${scene.startSec.toFixed(2)} إلى ${scene.endSec.toFixed(2)} (${(scene.endSec - scene.startSec).toFixed(2)} ثانية)
+النص: ${JSON.stringify(scene.onScreenText)}
+الفكرة: ${scene.idea.object} / ${scene.idea.action} / ${scene.idea.result}
+العناصر: ${scene.elements.map((el) => el.name).join(", ") || "اخترها بنفسك"}
+الانتقال المطلوب للخروج: ${scene.transition}
+اللون: ${scene.accentColor}
+الكلمات بتوقيتها: ${JSON.stringify(scene.words?.slice(0, 40) ?? [])}
+
+## جيرانه (لتختلف التركيبة عنهم)
+${neighbours}
+
+اكتب window.__SCENE_${scene.index} الآن.`;
+}
+
+/**
+ * Keeps only the scene function the model was asked for: models like to return
+ * a whole file, with their own IIFE and fences around a single block.
+ */
+function normalizeBlock(text: string, index: number): string {
+  // Never take the first fenced capture: a model that writes two blocks would
+  // be truncated mid-function. Strip fences everywhere, then slice this scene.
+  const clean = text
+    .replace(/^\s*```[a-zA-Z]*\s*$/gm, "")
+    .replace(/```[a-zA-Z]*/g, "")
+    .replace(/^\s*js\s*$/gm, "")
+    .trim();
+  const marker = new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`);
+  const at = clean.search(marker);
+  const out = at > 0 ? clean.slice(at) : clean;
+  const next = /\n\s*window\.__SCENE_\d+\s*=/.exec(out.slice(1));
+  let body = (next ? out.slice(0, next.index + 1) : out).trim();
+  // Models wrap the block in their own IIFE; the wrapper's tail is unbalanced here.
+  body = body.replace(/(\n\s*\}\)\s*\(\s*\)\s*;?\s*)+$/g, "").trim();
+  if (!body.endsWith("};") && !body.endsWith("}")) body += "\n};";
+  return body;
+}
+
+/** Generates one scene block; a per-scene pass keeps compositions from collapsing into one pattern. */
+async function sceneBlock(
+  config: { apiKey: string; model: string },
+  input: SceneCodeInput,
+  index: number,
+  neighbours: string,
+): Promise<string> {
+  const text = normalizeBlock(await generate(config.apiKey, config.model, blockPrompt(input, index, neighbours), 0.9), index);
+  if (!new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`).test(text)) {
+    throw new ModelError(`كتلة المشهد ${index} لا تعرّف دالتها`);
+  }
+  try {
+    new Function(text);
+  } catch (error) {
+    const tail = text.slice(-120).replace(/\s+/g, " ");
+    throw new ModelError(`كتلة المشهد ${index} فيها خطأ نحوي: ${error instanceof Error ? error.message : String(error)} | نهاية الكتلة: ${tail}`);
+  }
+  return text;
+}
+
+/**
+ * Per-scene pass: every scene is written on its own, so consecutive scenes stop
+ * sharing one composition, then the blocks are assembled into a single file.
+ */
+export async function writeSceneCodePerScene(
+  config: { apiKey: string; model: string },
+  input: SceneCodeInput,
+  concurrency = 4,
+): Promise<SceneCodeResult> {
+  const scenes = [...input.sheet.scenes].sort((a, b) => a.index - b.index);
+  const blocks = new Map<number, string>();
+  const failed: number[] = [];
+  const queue = [...scenes];
+  const neighboursOf = (index: number): string => {
+    const position = scenes.findIndex((scene) => scene.index === index);
+    return scenes
+      .slice(Math.max(0, position - 1), position + 2)
+      .filter((scene) => scene.index !== index)
+      .map((scene) => `#${scene.index}: ${scene.onScreenText.join(" / ")} — ${scene.transition}`)
+      .join("\n");
+  };
+  const attempt = async (index: number): Promise<string> => {
+    for (let tries = 0; ; tries += 1) {
+      try {
+        return await sceneBlock(config, input, index, neighboursOf(index));
+      } catch (error) {
+        if (tries >= 6) throw error;
+        if (error instanceof ModelError && (error.status === 429 || error.status === 503)) continue;
+        throw error;
+      }
+    }
+  };
+  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, async () => {
+    for (;;) {
+      const scene = queue.shift();
+      if (!scene) return;
+      try {
+        blocks.set(scene.index, await attempt(scene.index));
+      } catch (error) {
+        // One scene the model cannot write must not cost the whole film.
+        failed.push(scene.index);
+        console.error(`scene ${scene.index} skipped:`, error instanceof Error ? error.message : error);
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  const end = endOfSheet(input.sheet);
+  // A scene that throws must not take the film down with it.
+  const calls = scenes
+    .map(
+      (scene) =>
+        `  try { if (typeof window.__SCENE_${scene.index} === "function") window.__SCENE_${scene.index}(tl, ${scene.startSec.toFixed(3)}, window.STYLE || {}, window.BRAND || {}); } catch (error) { console.warn("scene ${scene.index} failed:", error && error.message); }`,
+    )
+    .join("\n");
+  const code = [
+    "(function () {",
+    '  "use strict";',
+    "  const tl = gsap.timeline({ paused: true });",
+    "  window.__tl = tl;",
+    ...scenes.map((scene) => blocks.get(scene.index) ?? ""),
+    calls,
+    `  window.__seek = function (t) { tl.time(t, false); };`,
+    `  window.__duration = ${end.toFixed(2)};`,
+    "  window.__ready = true;",
+    "  tl.time(0, false);",
+    "})();",
+  ].join("\n");
+  const check = validateSceneCode(code);
+  if (!check.ok) throw new ModelError(`الكود النهائي لم يجتز الفحص: ${check.issues.join("؛ ")}`);
+  return { code, durationSec: end, failedScenes: failed };
 }
 
 /**

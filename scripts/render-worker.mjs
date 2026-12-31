@@ -37,10 +37,23 @@ const framesDir = path.join(outDir, "frames");
 await fs.rm(framesDir, { recursive: true, force: true });
 await fs.mkdir(framesDir, { recursive: true });
 
-// The stage loads `reference/scenes.js`; that file is the AI's output.
-await fs.mkdir(path.join(packDir, "engine", "reference"), { recursive: true });
-await fs.writeFile(path.join(packDir, "engine", "reference", "scenes.js"), scenesCode);
-await fs.rm(path.join(packDir, "engine", "reference", "scenes2.js"), { force: true });
+// Each pack's stage loads its own scene file by a relative path. Read the page,
+// find that script, and put the AI's file exactly where the stage expects it.
+const stageHtml = await fs.readFile(path.join(packDir, "engine", "page.html"), "utf8");
+const scripts = [...stageHtml.matchAll(/<script[^>]+src="([^"]+)"/g)].map((match) => match[1]);
+const sceneScript = scripts.find((src) => /scenes?\.js$|scene.*\.js$/i.test(src) && !/lib\//.test(src));
+if (!sceneScript) {
+  console.error("no scene script found in the stage:", JSON.stringify(scripts));
+  process.exit(3);
+}
+const scenePath = path.join(packDir, "engine", sceneScript);
+await fs.mkdir(path.dirname(scenePath), { recursive: true });
+await fs.writeFile(scenePath, scenesCode);
+// A second scene file, when the pack has one, would append its own timeline.
+for (const extra of scripts.filter((src) => /scenes2\.js$/i.test(src))) {
+  await fs.rm(path.join(packDir, "engine", extra), { force: true });
+}
+console.log("scene file:", sceneScript);
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".otf": "font/otf", ".ttf": "font/ttf", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json" };
 
