@@ -37,12 +37,44 @@ if (!renderId || !packId || (!providedScenes && !projectId)) {
  * the studio scene by scene: the generation is the slow part, and the studio's
  * function cannot hold a request open for a whole film.
  */
+/**
+ * A body that is empty or not JSON is a deploy rolling under us or a function
+ * that hit its time limit, never a real answer. Say which, instead of letting
+ * JSON.parse throw "Unexpected end of JSON input" with no context.
+ */
+async function readJson(response, label) {
+  const text = await response.text();
+  if (!text.trim()) throw new Error(`${label}: empty body (HTTP ${response.status}) — the function was redeployed or timed out`);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label}: not JSON (HTTP ${response.status}) ${text.slice(0, 160)}`);
+  }
+}
+
 async function buildScenes() {
   if (providedScenes) return providedScenes;
   const origin = studioOrigin ?? "https://median-studio-sepia.vercel.app";
-  const planResponse = await fetch(`${origin}/api/projects/${projectId}/plan`, { method: "POST" });
-  if (!planResponse.ok) throw new Error(`plan failed: ${planResponse.status} ${await planResponse.text()}`);
-  const plan = await planResponse.json();
+  // The plan is one long model call: retry it, because a deploy or a busy model
+  // is a pause, not a reason to throw away the film.
+  let plan = null;
+  let planDetail = "";
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const planResponse = await fetch(`${origin}/api/projects/${projectId}/plan`, { method: "POST" });
+    if (planResponse.ok) {
+      try {
+        plan = await readJson(planResponse, "plan");
+        break;
+      } catch (error) {
+        planDetail = error instanceof Error ? error.message : String(error);
+      }
+    } else {
+      planDetail = `HTTP ${planResponse.status} ${(await planResponse.text()).slice(0, 160)}`;
+    }
+    console.log(`plan attempt ${attempt} failed: ${planDetail}`);
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 20000 * attempt));
+  }
+  if (!plan) throw new Error(`plan failed: ${planDetail}`);
   const blocks = [];
   const failed = [];
   for (const item of plan.scenes) {
@@ -52,6 +84,7 @@ async function buildScenes() {
       .join(" | ");
     // A busy model is a wait, not a dead film: retry this scene before failing.
     let response = null;
+    let code = null;
     let detail = "";
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       response = await fetch(`${origin}/api/projects/${projectId}/scene`, {
@@ -59,16 +92,26 @@ async function buildScenes() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ index: item.index, plan: item, neighbours }),
       });
-      if (response.ok) break;
+      if (response.ok) {
+        try {
+          const parsed = await readJson(response, `scene ${item.index}`);
+          code = parsed.code;
+          break;
+        } catch (error) {
+          detail = error instanceof Error ? error.message : String(error);
+          console.log(`scene ${item.index} attempt ${attempt} unreadable: ${detail}`);
+          if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 15000 * attempt));
+          continue;
+        }
+      }
       detail = await response.text();
       console.log(`scene ${item.index} attempt ${attempt} failed: ${detail.slice(0, 120)}`);
       if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 15000 * attempt));
     }
-    if (!response || !response.ok) {
+    if (!response || !response.ok || !code) {
       failed.push(`${item.index}: ${detail}`);
       continue;
     }
-    const { code } = await response.json();
     blocks.push(code);
     console.log("scene", item.index, "written");
   }
