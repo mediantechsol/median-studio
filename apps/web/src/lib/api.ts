@@ -90,6 +90,21 @@ export const api = {
 
   sourceUrl: (id: string, kind: string): string => `/api/projects/${id}/source/${kind}`,
 
+  createPack: (input: {
+    name: string;
+    canvas: { width: number; height: number; fps: number };
+    colors: { accent: string; paper: string; ink: string };
+    heroPx: number;
+    entrySec: number;
+    fonts: Array<{ filename: string; data: string }>;
+    sfx: Array<{ filename: string; data: string }>;
+  }): Promise<InstalledPack> =>
+    fetch("/api/packs/create", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }).then((r) => json<InstalledPack>(r)),
+
   uploadPack: (file: File): Promise<InstalledPack> =>
     fetch(`/api/packs/upload?filename=${encodeURIComponent(file.name)}`, {
       method: "POST",

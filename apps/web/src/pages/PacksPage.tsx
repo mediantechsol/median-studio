@@ -13,6 +13,7 @@ export function PacksPage(): ReactElement {
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const upload = async (file: File | undefined): Promise<void> => {
@@ -51,7 +52,10 @@ export function PacksPage(): ReactElement {
           <p className="page-sub">{t("packs.sub")}</p>
         </div>
         <div className="page-actions">
-          <Button variant="primary" icon="plus" onClick={() => fileInput.current?.click()} disabled={busy}>
+          <Button variant="primary" icon="plus" onClick={() => setCreating((open) => !open)}>
+            ستايل جديد
+          </Button>
+          <Button variant="ghost" icon="upload" onClick={() => fileInput.current?.click()} disabled={busy}>
             {busy ? "جارٍ التثبيت…" : t("packs.import")}
           </Button>
           <input
@@ -65,6 +69,17 @@ export function PacksPage(): ReactElement {
       </header>
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
+
+      {creating ? (
+        <CreatePackCard
+          onCancel={() => setCreating(false)}
+          onCreated={async () => {
+            setCreating(false);
+            await load();
+          }}
+          onError={(message) => setError(message)}
+        />
+      ) : null}
 
       {packs === null ? (
         <Card className="card-pad">{t("common.loading")}</Card>
@@ -115,7 +130,9 @@ export function PacksPage(): ReactElement {
                   {pack.fileCount} {t("packs.filesSuffix")} · <span className="ltr">{formatBytes(pack.sizeBytes)}</span>
                 </dd>
                 <dt>{t("packs.stage")}</dt>
-                <dd style={{ direction: "ltr", textAlign: "start" }}>{pack.engine.stagePath}</dd>
+                <dd style={{ direction: "ltr", textAlign: "start" }}>
+                  {pack.capabilities?.canvasRenderer ? "canvas (studio)" : pack.engine.stagePath}
+                </dd>
               </dl>
 
               {pack.issues.length > 0 ? (
@@ -133,6 +150,129 @@ export function PacksPage(): ReactElement {
         </div>
       )}
 
+    </div>
+  );
+}
+
+const readAsBase64 = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(new Error("تعذّر قراءة الملف"));
+    reader.readAsDataURL(file);
+  });
+
+const SIZES = [
+  { id: "reel", label: "ريل 1080×1920", width: 1080, height: 1920 },
+  { id: "square", label: "مربع 1080×1080", width: 1080, height: 1080 },
+  { id: "youtube", label: "يوتيوب 1920×1080", width: 1920, height: 1080 },
+] as const;
+
+/** Creates a real pack from values entered here: manifest, constants, fonts and SFX. */
+function CreatePackCard({
+  onCancel,
+  onCreated,
+  onError,
+}: {
+  onCancel: () => void;
+  onCreated: () => Promise<void>;
+  onError: (message: string) => void;
+}): ReactElement {
+  const [name, setName] = useState("");
+  const [sizeId, setSizeId] = useState<(typeof SIZES)[number]["id"]>("reel");
+  const [accent, setAccent] = useState("#3CA9FF");
+  const [paper, setPaper] = useState("#FFFFFF");
+  const [ink, setInk] = useState("#0B0F14");
+  const [heroPx, setHeroPx] = useState(95);
+  const [entrySec, setEntrySec] = useState(0.3);
+  const [fonts, setFonts] = useState<File[]>([]);
+  const [sfx, setSfx] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const size = SIZES.find((entry) => entry.id === sizeId) ?? SIZES[0];
+
+  const submit = async (): Promise<void> => {
+    if (!name.trim()) {
+      onError("اسم الستايل مطلوب");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.createPack({
+        name: name.trim(),
+        canvas: { width: size.width, height: size.height, fps: 30 },
+        colors: { accent, paper, ink },
+        heroPx,
+        entrySec,
+        fonts: await Promise.all(fonts.map(async (file) => ({ filename: file.name, data: await readAsBase64(file) }))),
+        sfx: await Promise.all(sfx.map(async (file) => ({ filename: file.name, data: await readAsBase64(file) }))),
+      });
+      await onCreated();
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field = { display: "grid", gap: "var(--s-2)" } as const;
+  const label = { fontSize: 13, color: "var(--ink-2)" } as const;
+
+  return (
+    <div style={{ marginBottom: "var(--s-5)" }}>
+    <Card className="card-pad">
+      <div className="project-name" style={{ marginBottom: "var(--s-4)" }}>ستايل جديد</div>
+      <div className="grid" style={{ gap: "var(--s-4)", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+        <label style={field}>
+          <span style={label}>الاسم</span>
+          <input className="input" value={name} onChange={(event) => setName(event.target.value)} placeholder="مثال: ستايل ماليو الداكن" />
+        </label>
+        <label style={field}>
+          <span style={label}>المقاس</span>
+          <select className="input" value={sizeId} onChange={(event) => setSizeId(event.target.value as (typeof SIZES)[number]["id"])}>
+            {SIZES.map((entry) => (
+              <option key={entry.id} value={entry.id}>{entry.label}</option>
+            ))}
+          </select>
+        </label>
+        <label style={field}>
+          <span style={label}>اللون المميز</span>
+          <input className="input" type="color" value={accent} onChange={(event) => setAccent(event.target.value)} />
+        </label>
+        <label style={field}>
+          <span style={label}>الخلفية</span>
+          <input className="input" type="color" value={paper} onChange={(event) => setPaper(event.target.value)} />
+        </label>
+        <label style={field}>
+          <span style={label}>لون النص</span>
+          <input className="input" type="color" value={ink} onChange={(event) => setInk(event.target.value)} />
+        </label>
+        <label style={field}>
+          <span style={label}>مقاس العنوان (بكسل)</span>
+          <input className="input" type="number" min={40} max={size.width * 0.2} value={heroPx} onChange={(event) => setHeroPx(Number(event.target.value))} />
+        </label>
+        <label style={field}>
+          <span style={label}>مدة دخول النص (ثانية)</span>
+          <input className="input" type="number" step="0.05" min={0.05} max={2} value={entrySec} onChange={(event) => setEntrySec(Number(event.target.value))} />
+        </label>
+        <label style={field}>
+          <span style={label}>خطوط (OTF/TTF/WOFF2)</span>
+          <input className="input" type="file" multiple accept=".otf,.ttf,.woff,.woff2" onChange={(event) => setFonts(Array.from(event.target.files ?? []))} />
+        </label>
+        <label style={field}>
+          <span style={label}>مؤثرات صوتية</span>
+          <input className="input" type="file" multiple accept="audio/*" onChange={(event) => setSfx(Array.from(event.target.files ?? []))} />
+        </label>
+      </div>
+      <div style={{ display: "flex", gap: "var(--s-3)", marginTop: "var(--s-4)" }}>
+        <Button variant="primary" onClick={() => void submit()} disabled={busy}>
+          {busy ? "جارٍ الإنشاء…" : "أنشئ الستايل"}
+        </Button>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>إلغاء</Button>
+      </div>
+    </Card>
     </div>
   );
 }

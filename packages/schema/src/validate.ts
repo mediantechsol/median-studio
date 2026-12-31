@@ -25,10 +25,15 @@ export function validateManifest(manifest: StylePackManifest, exists: Exists): P
   const required: Array<[string, string]> = [
     ["style.specPath", manifest.style.specPath],
     ["style.constantsPath", manifest.style.constantsPath],
-    ["engine.stagePath", manifest.engine.stagePath],
-    ["engine.renderPath", manifest.engine.renderPath],
-    ["engine.audioPath", manifest.engine.audioPath],
   ];
+  // A pack the studio's canvas renderer draws has no stage of its own.
+  if (!manifest.capabilities?.canvasRenderer) {
+    required.push(
+      ["engine.stagePath", manifest.engine.stagePath],
+      ["engine.renderPath", manifest.engine.renderPath],
+      ["engine.audioPath", manifest.engine.audioPath],
+    );
+  }
   if (manifest.engine.motionLibPath) required.push(["engine.motionLibPath", manifest.engine.motionLibPath]);
 
   for (const [field, path] of required) {

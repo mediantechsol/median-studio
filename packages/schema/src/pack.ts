@@ -44,6 +44,16 @@ export interface PackAssets {
   audio: string[];
 }
 
+/** How the pack can be executed. */
+export interface PackCapabilities {
+  /**
+   * The studio's own canvas renderer draws this pack from its constants.
+   * Such a pack ships no external stage or node renderer, so the manifest
+   * declares it here instead of pointing at files it does not have.
+   */
+  canvasRenderer?: boolean;
+}
+
 export interface StylePackManifest {
   formatVersion: typeof PACK_FORMAT_VERSION;
   id: string;
@@ -58,6 +68,7 @@ export interface StylePackManifest {
   assets: PackAssets;
   /** Example scenes shipped with the pack. Read as reference, never executed. */
   examples: string[];
+  capabilities?: PackCapabilities;
   notes?: string;
 }
 
