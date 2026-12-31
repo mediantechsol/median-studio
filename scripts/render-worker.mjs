@@ -12,6 +12,16 @@ import { spawn } from "node:child_process";
 import puppeteer from "puppeteer-core";
 
 const payload = JSON.parse(process.env.PAYLOAD ?? "{}");
+
+/**
+ * The publish step reads $PAYLOAD, but a step's env does not reach the next
+ * step. Hand it over the way Actions expects: append to GITHUB_ENV, so the
+ * step that pushes the MP4 sees the same payload this step rendered from.
+ */
+if (process.env.GITHUB_ENV) {
+  const line = JSON.stringify(payload);
+  if (!line.includes("\n")) await fs.appendFile(process.env.GITHUB_ENV, `PAYLOAD=${line}\n`);
+}
 const {
   renderId,
   projectId,
