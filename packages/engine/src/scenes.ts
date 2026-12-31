@@ -37,7 +37,7 @@ const SYSTEM = [
   "- الملف IIFE عادي (لا import ولا export ولا require).",
   "- يقرأ القيم من window.STYLE وwindow.BRAND وwindow.SCENE_CFG إن وُجدت، ولا يُثبّت أرقام الستايل يدوياً.",
   "- يبني خطاً زمنياً واحداً بـGSAP: const tl = gsap.timeline({paused:true}).",
-  "- في آخر سطر يستدعي: window.__finish(<مدة الفيلم بالثواني>).",
+  "- في آخر سطر من الـIIFE، خارج أي شرط أو حدث، يستدعي: window.__finish(<مدة الفيلم بالثواني>). لا تعتمد على DOMContentLoaded أو onload.",
   "- لا شبكة: ممنوع fetch أو XMLHttpRequest أو import() أو document.write أو eval.",
   "- لا صوت: الصوت يُخلط خارجياً. اكتب الصورة فقط.",
   "- كل مشهد في الورقة له كتلة واضحة تبدأ وتنتهي عند توقيته (startSec/endSec)؛ النص الظاهر يظهر بكلمة كلمة بتوقيت الكلمات إن وُجد.",

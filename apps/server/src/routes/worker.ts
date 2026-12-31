@@ -104,6 +104,7 @@ export function registerWorkerRoutes(router: Router): void {
           packId: project.packId,
           scenesCode: scenes.code,
           audioUrl,
+          durationSec: scenes.durationSec,
           width: project.canvas.width,
           height: project.canvas.height,
           fps: project.canvas.fps,

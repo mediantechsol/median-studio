@@ -22,6 +22,7 @@ const {
   fps = 30,
   from = 0,
   to = -1,
+  durationSec = 0,
 } = payload;
 
 if (!renderId || !packId || !scenesCode) {
@@ -68,7 +69,26 @@ page.on("pageerror", (error) => console.error("page error:", error.message));
 await page.setViewport({ width, height, deviceScaleFactor: 1 });
 await page.goto(`http://127.0.0.1:8791/packs/${packId}/engine/page.html`, { waitUntil: "networkidle0", timeout: 120000 });
 await page.evaluate(() => document.fonts.ready);
-await page.waitForFunction("window.__ready === true", { timeout: 120000 });
+try {
+  await page.waitForFunction("window.__ready === true", { timeout: 30000 });
+} catch (error) {
+  // The scene file built a timeline but never announced it. Close it here so a
+  // missing call costs a diagnostic line, not the whole render.
+  const state = await page.evaluate(() => ({
+    hasTimeline: typeof window.__tl === "object" && window.__tl !== null,
+    hasFinish: typeof window.__finish === "function",
+    scenes: ["scene1", "scene2", "scene3", "scene4", "scene5", "scene6", "scene7"].map(
+      (id) => (document.getElementById(id)?.childElementCount ?? -1),
+    ),
+  }));
+  console.error("stage never signalled ready:", JSON.stringify(state));
+  if (state.hasTimeline && state.hasFinish) {
+    await page.evaluate((d) => window.__finish(d), durationSec || 1);
+  } else {
+    throw error;
+  }
+}
+await page.waitForFunction("window.__ready === true", { timeout: 15000 });
 const duration = await page.evaluate(() => window.__duration);
 const total = Math.round(fps * duration);
 const last = to < 0 ? total : Math.min(to, total);
