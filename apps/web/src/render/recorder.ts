@@ -31,11 +31,28 @@ const CANDIDATES = [
   { mimeType: "video/webm", extension: "webm" as const },
 ];
 
-function pickFormat(): { mimeType: string; extension: "mp4" | "webm" } {
-  for (const candidate of CANDIDATES) {
-    if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(candidate.mimeType)) return candidate;
+/**
+ * Picks the container the browser can actually record in.
+ *
+ * `isTypeSupported` can answer yes for H.264 in a build whose native recorder
+ * then refuses to start, so the chosen format is confirmed by constructing the
+ * recorder and stepping to the next candidate when that throws.
+ */
+function startRecorder(stream: MediaStream): { recorder: MediaRecorder; format: { mimeType: string; extension: "mp4" | "webm" } } {
+  let lastError: unknown = null;
+  for (const candidate of [...CANDIDATES, { mimeType: "", extension: "webm" as const }]) {
+    if (candidate.mimeType && typeof MediaRecorder !== "undefined" && !MediaRecorder.isTypeSupported(candidate.mimeType)) continue;
+    try {
+      const recorder = new MediaRecorder(
+        stream,
+        candidate.mimeType ? { mimeType: candidate.mimeType, videoBitsPerSecond: 8_000_000 } : undefined,
+      );
+      return { recorder, format: { mimeType: candidate.mimeType, extension: candidate.extension } };
+    } catch (error) {
+      lastError = error;
+    }
   }
-  return { mimeType: "", extension: "webm" };
+  throw lastError instanceof Error ? lastError : new Error("تعذّر تشغيل المسجّل في هذا المتصفح");
 }
 
 /**
@@ -83,8 +100,7 @@ export async function renderReel(options: RenderOptions): Promise<RenderResult> 
   const stream = canvas.captureStream(fps);
   for (const track of destination.stream.getAudioTracks()) stream.addTrack(track);
 
-  const format = pickFormat();
-  const recorder = new MediaRecorder(stream, format.mimeType ? { mimeType: format.mimeType, videoBitsPerSecond: 8_000_000 } : undefined);
+  const { recorder, format } = startRecorder(stream);
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (event) => {
     if (event.data.size > 0) chunks.push(event.data);
