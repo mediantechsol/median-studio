@@ -172,6 +172,17 @@ ${scenes}
 اكتب scenes.js الآن.`;
 }
 
+/** Strips planner noise from an asset name and keeps the word a scene must draw. */
+function assetKey(name: string): string {
+  const cleaned = name
+    .replace(/^\s*(code|ready|needed)\s*:\s*/i, "")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[«»"'`]/g, "")
+    .trim();
+  const word = cleaned.split(/\s+/).find((part) => part.length >= 3) ?? cleaned;
+  return word.toLowerCase();
+}
+
 /** The visual vocabulary a scene can be assigned. Adjacent scenes must differ. */
 export const ARCHETYPES = [
   "full-bleed-type",
@@ -250,9 +261,21 @@ export async function planScenes(
       transition: String(item.transition ?? "cut"),
       assets: Array.isArray(item.assets) && item.assets.length > 0
         ? item.assets.map((asset) => {
-            const value = typeof asset === "string" ? { name: asset, status: "code" as const } : asset;
-            const status: PlannedAsset["status"] = value.status === "ready" || value.status === "needed" ? value.status : "code";
-            return { name: String(value.name), status };
+            const value = (typeof asset === "string" ? { name: asset, status: "code" } : asset) as {
+              name?: unknown;
+              status?: unknown;
+            };
+            const raw = String(value.name ?? "");
+            const declared = String(value.status ?? "").toLowerCase();
+            const status: PlannedAsset["status"] =
+              declared === "ready" || declared === "needed"
+                ? declared
+                : /^\s*ready\s*:/i.test(raw)
+                  ? "ready"
+                  : /^\s*needed\s*:/i.test(raw)
+                    ? "needed"
+                    : "code";
+            return { name: raw.replace(/^\s*(code|ready|needed)\s*:\s*/i, "").trim(), status };
           })
         : [{ name: "شكل هندسي", status: "code" as const }],
       sfx: item.sfx ? String(item.sfx) : null,
@@ -264,7 +287,20 @@ export async function planScenes(
       scenes.push({ index: scene.index, archetype: "depth-push", camera: "slow push in", transition: scene.transition.out, assets: [{ name: "شكل هندسي", status: "code" }], sfx: null });
     }
   }
-  return { scenes: scenes.sort((a, b) => a.index - b.index) };
+  // No two neighbouring scenes may share a pattern; the planner's repeats are
+  // reassigned deterministically rather than accepted.
+  scenes.sort((a, b) => a.index - b.index);
+  for (let i = 1; i < scenes.length; i += 1) {
+    const current = scenes[i];
+    const previous = scenes[i - 1];
+    if (!current || !previous || current.archetype !== previous.archetype) continue;
+    const used = new Set(scenes.map((item) => item.archetype));
+    const replacement = ARCHETYPES.find((candidate) => !used.has(candidate) && candidate !== previous.archetype)
+      ?? ARCHETYPES.find((candidate) => candidate !== previous.archetype)
+      ?? "depth-push";
+    current.archetype = replacement;
+  }
+  return { scenes };
 }
 
 const SCENE_BLOCK_SYSTEM = [
@@ -363,8 +399,11 @@ async function sceneBlock(
   index: number,
   neighbours: string,
   plan?: ScenePlanItem,
+  repairNote?: string,
 ): Promise<string> {
-  const text = normalizeBlock(await generate(config.apiKey, config.model, blockPrompt(input, index, neighbours, plan), 0.9), index);
+  const base = blockPrompt(input, index, neighbours, plan);
+  const prompt = repairNote ? `${base}\n\n## محاولتك السابقة رُفضت\n${repairNote}\nأعِد الكتلة كاملة مع تنفيذ المطلوب حرفياً.` : base;
+  const text = normalizeBlock(await generate(config.apiKey, config.model, prompt, repairNote ? 0.4 : 0.9), index);
   if (!new RegExp(`window\\.__SCENE_${index}\\s*=\\s*function`).test(text)) {
     throw new ModelError(`كتلة المشهد ${index} لا تعرّف دالتها`);
   }
@@ -410,14 +449,21 @@ export async function writeSceneCodePerScene(
   const attempt = async (index: number): Promise<string> => {
     for (let tries = 0; ; tries += 1) {
       try {
-        const block = await sceneBlock(config, input, index, neighboursOf(index), planFor(index));
         const item = planFor(index);
-        if (item) {
-          const drawable = item.assets.filter((asset) => asset.status === "code");
-          const drawn = drawable.filter((asset) => block.includes(asset.name));
-          if (drawable.length > 0 && drawn.length === 0) {
-            throw new ModelError(`المشهد ${index} لم يرسم أي أصل من جرده (${drawable.map((asset) => asset.name).join(", ")})`);
+        const block = await sceneBlock(config, input, index, neighboursOf(index), item);
+        // A declared title or caption is not an asset to gather: it is the text itself.
+        const textOnly = /عنوان|نص|caption|title|headline|subtitle/i;
+        const drawable = item ? item.assets.filter((asset) => asset.status === "code" && !textOnly.test(asset.name)) : [];
+        const drawn = drawable.filter((asset) => block.toLowerCase().includes(assetKey(asset.name)));
+        if (drawable.length > 0 && drawn.length === 0) {
+          // One targeted retry naming exactly what was promised, then the stop.
+          const note = `الأصول المعلنة ولم تُرسم: ${drawable.map((asset) => asset.name).join("، ")}. ارسم كل واحد منها داخل المشهد واذكر ${drawable.map((asset) => assetKey(asset.name)).join("، ")} نصاً في الكود.`;
+          const retried = await sceneBlock(config, input, index, neighboursOf(index), item, note);
+          const drawnAgain = drawable.filter((asset) => retried.toLowerCase().includes(assetKey(asset.name)));
+          if (drawnAgain.length === 0) {
+            throw new ModelError(`المشهد ${index} لم يرسم أي أصل من جرده بعد محاولتين (${drawable.map((asset) => asset.name).join(", ")})`);
           }
+          return retried;
         }
         return block;
       } catch (error) {
@@ -441,6 +487,14 @@ export async function writeSceneCodePerScene(
     }
   });
   await Promise.all(workers);
+
+  if (failed.length > 0) {
+    // The skill does not ship a film with a hole in it: a scene that could not
+    // be produced stops the run instead of leaving a gap on screen.
+    throw new ModelError(
+      `توقف التنفيذ: ${failed.length} مشهد لم يُنتَج (${failed.sort((a, b) => a - b).join(", ")}). لا يُسلَّم فيلم بفجوة.`,
+    );
+  }
 
   const end = endOfSheet(input.sheet);
   // A scene that throws must not take the film down with it.
