@@ -57,29 +57,47 @@ fi
 fix_mirror() {
   local base="$PREFIX/etc/apt"
   local files=()
-  [ -f "$base/sources.list" ] && files+=("$base/sources.list")
+  [ -f "$base/sources.list" ] && files+=("$base/sources.list") || true
   local f
-  for f in "$base"/sources.list.d/*.list; do [ -f "$f" ] && files+=("$f"); done
+  if [ -d "$base/sources.list.d" ]; then
+    for f in "$base"/sources.list.d/*; do [ -f "$f" ] && files+=("$f") || true; done
+  fi
   if [ "${#files[@]}" -eq 0 ]; then
     mkdir -p "$base/sources.list.d"
     echo "deb https://packages-cf.termux.dev/apt/termux-main stable main" > "$base/sources.list"
     files=("$base/sources.list")
-    echo "المرآة: لم يكن هناك ملف مصادر — كُتب packages-cf.termux.dev"
+    echo "المرآة: لا يوجد ملف مصادر — كُتب packages-cf.termux.dev"
   fi
+
+  # termux.net ميت، وأي مرآة أخرى تُختبر فعلياً: إن لم تستجب ننتقل إلى
+  # packages-cf ثم grimler. المرآة التي لا تستجيب تعني تثبيتاً متوقفاً.
   for f in "${files[@]}"; do
-    if grep -q "termux\.net" "$f" 2>/dev/null; then
-      sed -i 's|https\?://termux\.net[^ ]*|https://packages-cf.termux.dev/apt/termux-main|g' "$f"
-      echo "المرآة: استُبدلت termux.net في $f"
-    fi
+    grep -q "termux\.net" "$f" 2>/dev/null && sed -i 's|https\?://termux\.net[^ ]*|https://packages-cf.termux.dev/apt/termux-main|g' "$f" || true
   done
-  command -v curl >/dev/null 2>&1 || { echo "المرآة: curl غير مثبت — نكمل بالإعداد الحالي"; return 0; }
-  if ! curl -fsS -m 12 -o /dev/null https://packages-cf.termux.dev/apt/termux-main/dists/stable/InRelease; then
-    for f in "${files[@]}"; do
-      sed -i 's|https\?://packages-cf\.termux\.dev/apt/termux-main|https://grimler.se/termux/termux-main|g' "$f"
-    done
-    echo "المرآة: packages-cf لا تستجيب — انتقلنا إلى grimler.se"
+
+  local probe="https://packages-cf.termux.dev/apt/termux-main/dists/stable/InRelease"
+  local current
+  current=$(grep -hoE 'https?://[^ ]+' "${files[@]}" 2>/dev/null | head -1 || true)
+  if [ -n "$current" ] && ! echo "$current" | grep -q "packages-cf\.termux\.dev"; then
+    probe="$current/dists/stable/InRelease"
   fi
-  grep -rhvE '^\s*(#|$)' "$base/sources.list" "$base"/sources.list.d/*.list 2>/dev/null | head -5
+  if command -v curl >/dev/null 2>&1; then
+    if ! curl -fsS -m 15 -o /dev/null "$probe"; then
+      echo "المرآة: $probe لا تستجيب — نحوّل إلى packages-cf"
+      for f in "${files[@]}"; do
+        sed -i -E 's#https?://[^ ]+#https://packages-cf.termux.dev/apt/termux-main#' "$f" || true
+      done
+      if ! curl -fsS -m 15 -o /dev/null https://packages-cf.termux.dev/apt/termux-main/dists/stable/InRelease; then
+        echo "المرآة: packages-cf أيضاً لا تستجيب — نحوّل إلى grimler.se"
+        for f in "${files[@]}"; do
+          sed -i -E 's#https?://[^ ]+#https://grimler.se/termux/termux-main#' "$f" || true
+        done
+      fi
+    fi
+  else
+    echo "المرآة: curl غير مثبت — لا نستطيع اختبار المرآة، نكمل"
+  fi
+  grep -hvE '^\s*(#|$)' "${files[@]}" 2>/dev/null | head -5 || true
 }
 
 fix_mirror
