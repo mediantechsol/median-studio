@@ -87,28 +87,38 @@ export function SettingsPage(): ReactElement {
                 ))}
               </select>
             </div>
-            <div className="field" style={{ flex: 2, minWidth: 260 }}>
-              <span className="label">مفتاح Gemini</span>
+            <Button variant="primary" onClick={saveModel}>
+              {t("common.save")}
+            </Button>
+          </div>
+          {/*
+            The server holds the key, so this is an override for people who want
+            to spend their own quota. Collapsed and empty by default: nothing
+            here is required to use the studio.
+          */}
+          <details style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
+            <summary style={{ cursor: "pointer", fontSize: 14, color: "var(--ink-2)" }}>
+              مفتاح خاص (اختياري) — يتجاوز مفتاح الخادم
+              {model.apiKey.trim() ? " · مضبوط في هذا المتصفح" : ""}
+            </summary>
+            <div className="field" style={{ marginTop: "var(--s-3)" }}>
               <input
                 className="input"
                 type="password"
                 dir="ltr"
-                placeholder="AIza…"
+                placeholder="AIza… (اتركه فارغاً لاستخدام مفتاح الخادم)"
                 value={model.apiKey}
                 onChange={(event) => setModel({ ...model, apiKey: event.target.value })}
               />
               <span className="hint">
-                يُحفظ في متصفحك فقط، ويُرسل مع كل طلب. مفتاح مجاني من{" "}
+                يُحفظ في متصفحك فقط ويُرسل مع طلباتك عندما يُملأ. اتركه فارغاً ويعمل كل شيء بمفتاح الخادم. مفتاح مجاني من{" "}
                 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
                   AI Studio
                 </a>
                 .
               </span>
             </div>
-            <Button variant="primary" onClick={saveModel}>
-              {t("common.save")}
-            </Button>
-          </div>
+          </details>
           <div className="list-row" style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
             <span className="hint">حالة المفتاح على الخادم</span>
             <span>
