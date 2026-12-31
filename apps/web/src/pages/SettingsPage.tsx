@@ -7,7 +7,9 @@ import { Button, Card, CardHead, Chip, Notice } from "../ui/primitives.js";
 
 const TASKS = ["analyze", "sheet", "transcribe", "voice"] as const;
 
-const MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
+// Only models this key actually answers for; gemini-2.5-flash is closed to new
+// accounts, so offering it would be a control that cannot work.
+const MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.8-flash"];
 
 export function SettingsPage(): ReactElement {
   const { t, locale, setLocale } = useI18n();
