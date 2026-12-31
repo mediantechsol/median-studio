@@ -23,6 +23,18 @@ if command -v getent >/dev/null 2>&1; then
 elif command -v ping >/dev/null 2>&1; then
   ping -c 1 -W 3 github.com >/dev/null 2>&1 || dns_broken=1
 fi
+# إن فشل الاستعلام، نكتب خوادم أسماء عامة بدل الاكتفاء بالشرح: أغلب أجهزة
+# Termux تحمل 8.8.8.8 وحدها في resolv.conf، وبعض الشبكات تحجبها.
+if [ "$dns_broken" = "1" ]; then
+  {
+    echo "nameserver 1.1.1.1"
+    echo "nameserver 8.8.8.8"
+  } > "$PREFIX/etc/resolv.conf" 2>/dev/null || true
+  if command -v getent >/dev/null 2>&1 && getent hosts github.com >/dev/null 2>&1; then
+    dns_broken=0
+    echo "الشبكة: كُتبت خوادم أسماء عامة في resolv.conf — الاتصال يعمل الآن."
+  fi
+fi
 if [ "$dns_broken" = "1" ]; then
   cat >&2 <<'DNS_ERR'
 تعذّر الوصول إلى github.com: الشبكة على الجوال لا تحلّ الأسماء (DNS).
