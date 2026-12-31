@@ -6,3 +6,8 @@ data/
 .tmp/
 _ref/
 .vercel/
+
+# محلي: إطارات وأفلام ناتجة عن التشغيل، لا تُرفع
+out/
+.data/
+apps/web/public/downloads/
