@@ -38,7 +38,11 @@ say "١/٣ حزم Termux (اتصال واحد بالتتابع حتى لا تغ�
 printf 'Acquire::Queue-Mode "access";\nAcquire::Retries "5";\nAcquire::http::Pipeline-Depth "0";\nAcquire::http::Dl-Limit "300";\n' > "$PREFIX/etc/apt/apt.conf.d/99serial.conf"
 APT="pkg"
 pkg update -y
-pkg install -y nodejs-lts ffmpeg curl x11-repo
+# لا نستبدل node الموجود إن كان حديثاً: nodejs وnodejs-lts يتضاربان في Termux.
+node_major=0
+if command -v node >/dev/null 2>&1; then node_major=$(node -v | sed 's/v\([0-9]*\).*/\1/'); fi
+if [ "$node_major" -lt 20 ]; then pkg install -y nodejs-lts; else echo "node $(node -v) موجود — لا نغيّره"; fi
+pkg install -y ffmpeg curl x11-repo
 pkg install -y chromium
 
 say "٢/٣ تنزيل المشروع (يكمل من حيث توقف)"
@@ -61,8 +65,13 @@ npm config set fetch-retries 6
 npm config set fetch-retry-maxtimeout 180000
 npm ci --no-audit --no-fund
 [ -f .env ] || cp termux/env.example .env
-# Chromium هنا ليس في /usr/bin: المشغّل الذي يجهّزه Termux هو المسار الصحيح.
-sed -i "s|^CHROME_PATH=.*|CHROME_PATH=$PREFIX/lib/chromium/chromium-launcher.sh|" .env
+# Chromium هنا ليس في /usr/bin. الأفضل هو headless_shell: نفس محرّك الرسم
+# بلا واجهة وبذاكرة أقل، وهو كل ما يحتاجه عامل الرندر (لقطات فقط).
+CHROME="$PREFIX/lib/chromium/chromium-launcher.sh"
+[ -x "$PREFIX/bin/headless_shell" ] && CHROME="$PREFIX/bin/headless_shell"
+[ -x "$PREFIX/lib/chromium/headless_shell" ] && CHROME="$PREFIX/lib/chromium/headless_shell"
+sed -i "s|^CHROME_PATH=.*|CHROME_PATH=$CHROME|" .env
+echo "CHROME_PATH=$CHROME"
 
 cat <<'DONE'
 
