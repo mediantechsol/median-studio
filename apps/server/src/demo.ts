@@ -99,7 +99,12 @@ export function ensureDemoProject(): Promise<void> {
       if (existing.length > 0) return;
       const packs = await listPacks(config.packsDir);
       const pack = packs.find((candidate) => candidate.assets.sfx.length > 0) ?? packs[0];
-      if (!pack) return;
+      if (!pack) {
+        // No packs installed yet: retry on the next request instead of
+        // remembering a failed seed for the life of this instance.
+        seeding = null;
+        return;
+      }
       const project = await createProject({
         name: "مشروع تجريبي — إعلان ماليو",
         packId: pack.id,

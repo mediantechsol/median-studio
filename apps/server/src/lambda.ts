@@ -50,8 +50,9 @@ export default async function handler(req: VercelRequest, res: ServerResponse): 
 
   const url = new URL(`${pathname}${query.toString() ? `?${query}` : ""}`, `http://${headerHost}`);
 
-  await ensureDemoProject();
+  // Packs first: the demo project is built from one.
   await seedBundledPacks();
+  await ensureDemoProject();
 
   const matched = router.match(req.method ?? "GET", pathname);
   if (!matched) {
