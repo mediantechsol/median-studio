@@ -36,23 +36,33 @@ fi
 # مرآة الحزم: termux.net صار معطلاً على شبكات كثيرة (يعلّق عند Connecting).
 # نستخدم مرآة Cloudflare الرسمية، ولو لم تستجب ننتقل إلى grimler.se.
 fix_mirror() {
-  local sl="$PREFIX/etc/apt/sources.list"
-  if [ ! -f "$sl" ]; then
-    echo "deb https://packages-cf.termux.dev/apt/termux-main stable main" > "$sl"
-    echo "المرآة: كُتبت packages-cf.termux.dev"
-    return 0
+  local base="$PREFIX/etc/apt"
+  local files=()
+  [ -f "$base/sources.list" ] && files+=("$base/sources.list")
+  local f
+  for f in "$base"/sources.list.d/*.list; do [ -f "$f" ] && files+=("$f"); done
+  if [ "${#files[@]}" -eq 0 ]; then
+    mkdir -p "$base/sources.list.d"
+    echo "deb https://packages-cf.termux.dev/apt/termux-main stable main" > "$base/sources.list"
+    files=("$base/sources.list")
+    echo "المرآة: لم يكن هناك ملف مصادر — كُتب packages-cf.termux.dev"
   fi
-  if grep -q "termux\.net" "$sl"; then
-    sed -i 's|https\?://termux\.net[^ ]*|https://packages-cf.termux.dev/apt/termux-main|g' "$sl"
-    echo "المرآة: استُبدلت termux.net بـ packages-cf.termux.dev"
-  fi
+  for f in "${files[@]}"; do
+    if grep -q "termux\.net" "$f" 2>/dev/null; then
+      sed -i 's|https\?://termux\.net[^ ]*|https://packages-cf.termux.dev/apt/termux-main|g' "$f"
+      echo "المرآة: استُبدلت termux.net في $f"
+    fi
+  done
   command -v curl >/dev/null 2>&1 || { echo "المرآة: curl غير مثبت — نكمل بالإعداد الحالي"; return 0; }
   if ! curl -fsS -m 12 -o /dev/null https://packages-cf.termux.dev/apt/termux-main/dists/stable/InRelease; then
-    sed -i 's|https\?://packages-cf\.termux\.dev/apt/termux-main|https://grimler.se/termux/termux-main|g' "$sl"
+    for f in "${files[@]}"; do
+      sed -i 's|https\?://packages-cf\.termux\.dev/apt/termux-main|https://grimler.se/termux/termux-main|g' "$f"
+    done
     echo "المرآة: packages-cf لا تستجيب — انتقلنا إلى grimler.se"
   fi
-  grep -vE '^\s*(#|$)' "$sl" | head -5
+  grep -rhvE '^\s*(#|$)' "$base/sources.list" "$base"/sources.list.d/*.list 2>/dev/null | head -5
 }
+
 fix_mirror
 
 say "١/٣ حزم Termux (اتصال واحد بالتتابع حتى لا تغرق الشبكة)"
