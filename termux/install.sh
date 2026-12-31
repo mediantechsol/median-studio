@@ -27,8 +27,14 @@ set -e
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get install -y --no-install-recommends \
-  nodejs npm git ca-certificates ffmpeg chromium \
+  git ca-certificates curl gnupg ffmpeg chromium \
   fonts-noto-core fonts-noto-color-emoji
+# Node 22 كما يعلن المشروع. لو تعذّر المصدر الخارجي، نكتفي بنسخة Debian.
+if ! command -v node >/dev/null 2>&1 || [ "\$(node -v | sed 's/v\\([0-9]*\\).*/\\1/')" -lt 20 ]; then
+  ( curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs ) \
+    || { apt-get install -y nodejs npm; echo "NODE_FALLBACK: \$(node -v)"; }
+fi
+node -v
 # المسار الذي يستخدمه عامل الرندر.
 if [ ! -x /usr/bin/chromium ] && [ -x /usr/bin/chromium-browser ]; then
   ln -sf /usr/bin/chromium-browser /usr/bin/chromium
