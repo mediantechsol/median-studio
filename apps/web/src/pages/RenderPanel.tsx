@@ -72,8 +72,12 @@ export function RenderPanel({ project, mode }: Props): ReactElement {
         }
         if (!alive) return;
         setDuration(measured);
-        const resolution =
-          mode === "proof" ? { width: 720, height: 1280 } : { width: packData.canvas.width, height: packData.canvas.height };
+        const canvas = project.canvas;
+        const scale = mode === "proof" ? 720 / Math.min(canvas.width, canvas.height) : 1;
+        const resolution = {
+          width: Math.round((canvas.width * scale) / 2) * 2,
+          height: Math.round((canvas.height * scale) / 2) * 2,
+        };
         setState({ width: resolution.width, height: resolution.height, tokens, sheet: loaded });
         setReady(true);
       } catch (cause) {

@@ -23,6 +23,7 @@ export function ProjectsPage({ navigate }: { navigate: (to: string) => void }): 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [packId, setPackId] = useState("");
+  const [canvasKey, setCanvasKey] = useState("reel");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -44,7 +45,13 @@ export function ProjectsPage({ navigate }: { navigate: (to: string) => void }): 
   const create = async (): Promise<void> => {
     setBusy(true);
     try {
-      const project = await api.createProject({ name, packId });
+      const canvas =
+        canvasKey === "landscape"
+          ? { width: 1920, height: 1080, fps: 30 }
+          : canvasKey === "square"
+            ? { width: 1080, height: 1080, fps: 30 }
+            : { width: 1080, height: 1920, fps: 30 };
+      const project = await api.createProject({ name, packId, canvas });
       setCreating(false);
       setName("");
       navigate(`/projects/${project.id}`);
@@ -147,6 +154,13 @@ export function ProjectsPage({ navigate }: { navigate: (to: string) => void }): 
                   placeholder={t("projects.new.namePlaceholder")}
                   onChange={(event) => setName(event.target.value)}
                 />
+              </Field>
+              <Field label="المقاس">
+                <select className="select" value={canvasKey} onChange={(event) => setCanvasKey(event.target.value)}>
+                  <option value="reel">ريل — 1080×1920</option>
+                  <option value="landscape">يوتيوب — 1920×1080</option>
+                  <option value="square">مربع — 1080×1080</option>
+                </select>
               </Field>
               <Field label={t("projects.new.pack")}>
                 <select className="select" value={packId} onChange={(event) => setPackId(event.target.value)}>

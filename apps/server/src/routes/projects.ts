@@ -29,15 +29,19 @@ export function registerProjectRoutes(router: Router): void {
   });
 
   router.post("/api/projects", async ({ body, send }) => {
-    const input = await body<{ name?: string; packId?: string }>();
+    const input = await body<{ name?: string; packId?: string; canvas?: { width: number; height: number; fps: number } }>();
     const packs = await listPacks(config.packsDir);
     const pack = packs.find((candidate) => candidate.id === input.packId) ?? packs[0];
     if (!pack) throw new HttpError(409, "no style pack installed yet — import one first");
+    const canvas =
+      input.canvas && input.canvas.width > 0 && input.canvas.height > 0
+        ? { width: Math.round(input.canvas.width), height: Math.round(input.canvas.height), fps: pack.canvas.fps }
+        : pack.canvas;
     const project = await createProject({
       name: input.name ?? "",
       packId: pack.id,
       packVersion: pack.version,
-      canvas: pack.canvas,
+      canvas,
     });
     send(201, project);
   });

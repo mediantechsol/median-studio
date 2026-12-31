@@ -231,24 +231,39 @@ export function drawFrame(ctx: CanvasRenderingContext2D, state: FrameState, time
   const local = Math.max(0, time - scene.startSec);
   const sceneDuration = Math.max(0.001, scene.endSec - scene.startSec);
 
-  // Object block sits in the upper half; text below it.
-  const objectSize = Math.min(width * 0.6, height * 0.26);
-  const objectY = height * 0.33;
+  const landscape = width > height;
+  const square = Math.abs(width - height) < width * 0.08;
+  // Portrait stacks object over text; landscape puts them side by side.
+  const objectSize = landscape ? Math.min(width * 0.3, height * 0.42) : Math.min(width * 0.6, height * 0.26);
+  const objectY = landscape ? height * 0.5 : square ? height * 0.36 : height * 0.33;
+  const textCenterX = landscape ? width * 0.66 : width / 2;
   const objectProgress = easeOut(Math.min(1, local / Math.max(0.2, tokens.motion.entry * 2)));
   const phase = (local / Math.max(0.8, sceneDuration)) % 1;
 
   scene.elements.slice(0, 2).forEach((element, index) => {
-    const offset = scene.elements.length > 1 ? (index === 0 ? -width * 0.13 : width * 0.13) : 0;
-    glossy(ctx, element.name, width / 2 + offset, objectY + (index === 1 ? objectSize * 0.18 : 0), objectSize * (index === 1 ? 0.7 : 1), accent, objectProgress, phase + index * 0.25);
+    const baseX = landscape ? width * 0.28 : width / 2;
+    const offset = scene.elements.length > 1 ? (index === 0 ? -width * 0.06 : width * 0.06) : 0;
+    glossy(
+      ctx,
+      element.name,
+      baseX + offset,
+      objectY + (index === 1 ? objectSize * 0.18 : 0),
+      objectSize * (index === 1 ? 0.7 : 1),
+      accent,
+      objectProgress,
+      phase + index * 0.25,
+    );
   });
 
   // Text: word by word on the transcript's own timing.
   const lines = scene.onScreenText.slice(0, 2);
-  const heroSize = Math.min(width * (tokens.heroRatio ?? 0.115), height * 0.075);
+  const heroSize = landscape
+    ? Math.min(width * 0.062, height * 0.115)
+    : Math.min(width * (tokens.heroRatio ?? 0.115), height * 0.075);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.direction = "rtl";
-  let cursorY = height * 0.635;
+  let cursorY = landscape ? height * 0.42 : square ? height * 0.62 : height * 0.635;
   lines.forEach((line, lineIndex) => {
     const words = line.split(/\s+/).filter(Boolean);
     const size = lineIndex === 0 ? heroSize : heroSize * 0.62;
@@ -256,7 +271,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, state: FrameState, time
     const gap = size * 0.18;
     const widths = words.map((word) => ctx.measureText(word).width);
     const total = widths.reduce((sum, value) => sum + value, 0) + gap * Math.max(0, words.length - 1);
-    let cursorX = width / 2 + total / 2;
+    let cursorX = textCenterX + total / 2;
     words.forEach((word, wordIndex) => {
       const timing = scene.words[Math.min(wordIndex + lineIndex * 3, scene.words.length - 1)];
       const wordStart = timing ? timing.startSec - scene.startSec : local * 0.5 + wordIndex * 0.08;
@@ -281,7 +296,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, state: FrameState, time
     const lineWidth = width * 0.34 * underlineProgress;
     ctx.fillStyle = accent;
     const underlineY = cursorY + heroSize * 0.06;
-    roundedRect(ctx, width / 2 - lineWidth / 2, underlineY, lineWidth, Math.max(4, height * 0.005), 99);
+    roundedRect(ctx, textCenterX - lineWidth / 2, underlineY, lineWidth, Math.max(4, height * 0.005), 99);
     ctx.fill();
   }
 
@@ -289,7 +304,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, state: FrameState, time
   const pulse = 0.5 + 0.5 * Math.sin(local * Math.PI * 1.4);
   ctx.fillStyle = hexToRgba(accent, 0.25 + 0.35 * pulse);
   ctx.beginPath();
-  ctx.arc(width / 2, height * 0.9, width * 0.012 * (0.85 + 0.3 * pulse), 0, Math.PI * 2);
+  ctx.arc(textCenterX, height * (landscape ? 0.86 : 0.9), width * 0.012 * (0.85 + 0.3 * pulse), 0, Math.PI * 2);
   ctx.fill();
 
   // Transitions between scenes.

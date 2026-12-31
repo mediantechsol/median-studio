@@ -28,11 +28,18 @@ export const api = {
   getProject: (id: string): Promise<{ project: ProjectMeta; sheet: DirectorSheet | null }> =>
     fetch(`/api/projects/${id}`).then((r) => json<{ project: ProjectMeta; sheet: DirectorSheet | null }>(r)),
 
-  createProject: (input: { name: string; packId: string }): Promise<ProjectMeta> =>
+  createProject: (input: { name: string; packId: string; canvas?: { width: number; height: number; fps: number } }): Promise<ProjectMeta> =>
     fetch("/api/projects", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
+    }).then((r) => json<ProjectMeta>(r)),
+
+  renameProject: (id: string, name: string): Promise<ProjectMeta> =>
+    fetch(`/api/projects/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
     }).then((r) => json<ProjectMeta>(r)),
 
   deleteProject: (id: string): Promise<{ deleted: boolean }> =>

@@ -5,7 +5,7 @@ import type { RenderPlan } from "@median/engine";
 import { api, type StoredTranscript } from "../lib/api.js";
 import { formatBytes, formatDate } from "../lib/format.js";
 import { useI18n } from "../i18n/index.js";
-import { Button, Card, CardHead, Chip, EmptyState, Notice, Tabs } from "../ui/primitives.js";
+import { Button, Card, CardHead, Chip, EmptyState, Modal, Notice, Tabs } from "../ui/primitives.js";
 import { RenderPanel } from "./RenderPanel.js";
 import { Icon } from "../ui/Icon.js";
 
@@ -29,6 +29,10 @@ export function ProjectPage({ id, navigate }: { id: string; navigate: (to: strin
   });
   const [error, setError] = useState<string | null>(null);
   const [issues, setIssues] = useState<PackIssue[]>([]);
+  const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [confirmText, setConfirmText] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -89,6 +93,26 @@ export function ProjectPage({ id, navigate }: { id: string; navigate: (to: strin
           <Chip tone={STATUS_TONE[project.status]} dot>
             {t(`status.${project.status}`)}
           </Chip>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setDraftName(project.name);
+              setDialog("rename");
+            }}
+          >
+            إعادة تسمية
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              setConfirmText("");
+              setDialog("delete");
+            }}
+          >
+            حذف
+          </Button>
         </div>
       </header>
 
@@ -102,6 +126,76 @@ export function ProjectPage({ id, navigate }: { id: string; navigate: (to: strin
           { id: "render", label: t("project.tabs.render") },
         ]}
       />
+
+      {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
+
+      {dialog === "rename" ? (
+        <Modal
+          title="إعادة تسمية المشروع"
+          onClose={() => setDialog(null)}
+          actions={
+            <>
+              <Button variant="ghost" onClick={() => setDialog(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      await api.renameProject(project.id, draftName.trim() || project.name);
+                      setDialog(null);
+                      await load();
+                    } catch (cause) {
+                      setActionError(cause instanceof Error ? cause.message : String(cause));
+                    }
+                  })();
+                }}
+              >
+                {t("common.save")}
+              </Button>
+            </>
+          }
+        >
+          <input className="input" value={draftName} autoFocus onChange={(event) => setDraftName(event.target.value)} />
+        </Modal>
+      ) : null}
+
+      {dialog === "delete" ? (
+        <Modal
+          title="حذف المشروع"
+          onClose={() => setDialog(null)}
+          actions={
+            <>
+              <Button variant="ghost" onClick={() => setDialog(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="danger"
+                disabled={confirmText.trim() !== project.name}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      await api.deleteProject(project.id);
+                      navigate("/");
+                    } catch (cause) {
+                      setActionError(cause instanceof Error ? cause.message : String(cause));
+                    }
+                  })();
+                }}
+              >
+                {t("common.delete")}
+              </Button>
+            </>
+          }
+        >
+          <p className="hint">
+            هذا يحذف المشروع بكل ملفاته: الصوت، الورقة، والرندرات. اكتب اسم المشروع للتأكيد:
+            <strong style={{ display: "block", marginTop: "var(--s-2)", color: "var(--text-strong)" }}>{project.name}</strong>
+          </p>
+          <input className="input" value={confirmText} onChange={(event) => setConfirmText(event.target.value)} placeholder={project.name} />
+        </Modal>
+      ) : null}
 
       {tab === "source" ? <SourceTab project={project} onChanged={load} /> : null}
       {tab === "sheet" ? (
