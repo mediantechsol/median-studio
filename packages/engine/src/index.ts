@@ -4,3 +4,4 @@ export * from "./layout.js";
 export * from "./render-plan.js";
 export * from "./ai.js";
 export * from "./archive.js";
+export * from "./scenes.js";
