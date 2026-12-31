@@ -51,17 +51,23 @@ set -e
 export DEBIAN_FRONTEND=noninteractive
 cd "\$HOME"
 
-for attempt in 1 2 3; do apt-get update -y && break || { echo "APT_RETRY \$attempt"; sleep 5; }; done
-apt-get install -y --no-install-recommends ca-certificates curl git ffmpeg chromium fonts-noto-core fonts-noto-color-emoji
+# apt يفتح عدة اتصالات بالتوازي فيغرق راوتر الجوال وشبكته، ثم يسقط كل شيء
+# حتى خادم الأسماء. اتصال واحد بالتتابع أبطأ على الورق وأسرع فعلياً لأنه يكمل.
+mkdir -p /etc/apt/apt.conf.d
+printf 'Acquire::Queue-Mode "access";\nAcquire::Retries "5";\nAcquire::http::Pipeline-Depth "0";\nAcquire::http::Dl-Limit "300";\n' > /etc/apt/apt.conf.d/99serial.conf
+APT="apt-get -o Acquire::Queue-Mode=access -o Acquire::Retries=5 -o Acquire::http::Pipeline-Depth=0"
+
+for attempt in 1 2 3; do \$APT update -y && break || { echo "APT_RETRY \$attempt"; sleep 5; }; done
+\$APT install -y --no-install-recommends ca-certificates curl git ffmpeg chromium fonts-noto-core fonts-noto-color-emoji
 
 # Node 22 كما يعلن المشروع، ولو تعذّر المصدر الخارجي نكتفي بنسخة Debian.
 node_major=0
 if command -v node >/dev/null 2>&1; then node_major=\$(node -v | sed 's/v\([0-9]*\).*/\1/'); fi
 if [ "\$node_major" -lt 20 ]; then
-  if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors https://deb.nodesource.com/setup_22.x | bash -; then
-    apt-get install -y nodejs
+  if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o /tmp/nodesource.sh https://deb.nodesource.com/setup_22.x && bash /tmp/nodesource.sh; then
+    \$APT install -y nodejs
   else
-    apt-get install -y nodejs npm
+    \$APT install -y nodejs npm
     echo "NODE_FALLBACK: \$(node -v)"
   fi
 fi
