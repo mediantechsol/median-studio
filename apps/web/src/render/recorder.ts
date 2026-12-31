@@ -70,7 +70,7 @@ export async function renderReel(options: RenderOptions): Promise<RenderResult> 
   const decoded = await Promise.all(
     effects.map(async ({ fx }) => {
       try {
-        const response = await fetch(`/packs/${packId}/assets/sfx/${encodeURIComponent(fx.file)}`);
+        const response = await fetch(`/api/packs/${packId}/file?path=${encodeURIComponent(`assets/sfx/${fx.file}`)}`);
         if (!response.ok) return null;
         const buffer = await audioContext.decodeAudioData(await response.arrayBuffer());
         return { fx, buffer };

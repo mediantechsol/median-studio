@@ -35,7 +35,13 @@ const SERVERLESS = process.env.VERCEL === "1";
 /** Everything the studio reads or writes is resolved from here. */
 export const config = {
   port: Number(process.env.PORT ?? 8787),
-  packsDir: process.env.PACKS_DIR ?? path.join(REPO_ROOT, "packs"),
+  /**
+   * On a hosted deployment the repo is read-only, so installed packs live next
+   * to the project data; the bundled packs are copied there on first boot.
+   */
+  packsDir:
+    process.env.PACKS_DIR ?? (SERVERLESS ? path.join(process.env.DATA_DIR ?? "/tmp/median-studio/data", "packs") : path.join(REPO_ROOT, "packs")),
+  bundledPacksDir: path.join(REPO_ROOT, "packs"),
   dataDir: process.env.DATA_DIR ?? (SERVERLESS ? "/tmp/median-studio/data" : path.join(REPO_ROOT, "data")),
   webDist: path.join(REPO_ROOT, "apps/web/dist"),
   proofDefaultSeconds: 15,

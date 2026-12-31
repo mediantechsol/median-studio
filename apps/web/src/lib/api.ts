@@ -82,6 +82,15 @@ export const api = {
     ),
 
   sourceUrl: (id: string, kind: string): string => `/api/projects/${id}/source/${kind}`,
+
+  uploadPack: (file: File): Promise<InstalledPack> =>
+    fetch(`/api/packs/upload?filename=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    }).then((r) => json<InstalledPack>(r)),
+
+  packArchiveUrl: (id: string): string => `/api/packs/${id}/archive`,
 };
 
 export interface StoredTranscript {

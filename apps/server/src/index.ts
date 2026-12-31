@@ -3,6 +3,7 @@ import { Router, createCtx, HttpError } from "./http.js";
 import { serveStatic } from "./static.js";
 import { config } from "./config.js";
 import { ensureDataDirs } from "./store.js";
+import { seedBundledPacks } from "./packs-boot.js";
 import { registerPackRoutes } from "./routes/packs.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
@@ -16,6 +17,7 @@ registerSettingsRoutes(router);
 registerAiRoutes(router);
 
 await ensureDataDirs();
+await seedBundledPacks();
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);

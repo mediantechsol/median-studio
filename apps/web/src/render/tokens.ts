@@ -48,7 +48,7 @@ export async function loadPackFont(pack: InstalledPack): Promise<string> {
   if (!file) return '"IBM Plex Sans Arabic", sans-serif';
   const family = `Pack-${pack.id}`;
   try {
-    const face = new FontFace(family, `url(/packs/${pack.id}/${encodeURI(file)})`);
+    const face = new FontFace(family, `url(/api/packs/${pack.id}/file?path=${encodeURIComponent(file)})`);
     await face.load();
     document.fonts.add(face);
     return `"${family}", "IBM Plex Sans Arabic", sans-serif`;
@@ -84,7 +84,7 @@ const numberFor = (source: string, keys: string[], fallback: number): number => 
 export async function readStyleProfile(pack: InstalledPack): Promise<StyleProfile> {
   let source = "";
   try {
-    source = await (await fetch(`/packs/${pack.id}/${pack.style.constantsPath}`)).text();
+    source = await (await fetch(`/api/packs/${pack.id}/file?path=${encodeURIComponent(pack.style.constantsPath)}`)).text();
   } catch {
     source = "";
   }

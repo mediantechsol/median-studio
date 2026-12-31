@@ -13,6 +13,7 @@ import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerAiRoutes } from "./routes/ai.js";
 import { config } from "./config.js";
 import { ensureDemoProject } from "./demo.js";
+import { seedBundledPacks } from "./packs-boot.js";
 
 // Read-only packs ship with the function; project data has to live in /tmp.
 process.env.DATA_DIR ??= "/tmp/median-studio/data";
@@ -50,6 +51,7 @@ export default async function handler(req: VercelRequest, res: ServerResponse): 
   const url = new URL(`${pathname}${query.toString() ? `?${query}` : ""}`, `http://${headerHost}`);
 
   await ensureDemoProject();
+  await seedBundledPacks();
 
   const matched = router.match(req.method ?? "GET", pathname);
   if (!matched) {

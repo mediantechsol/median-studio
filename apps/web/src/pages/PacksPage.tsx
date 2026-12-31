@@ -4,6 +4,7 @@ import type { InstalledPack } from "@median/schema";
 import { api } from "../lib/api.js";
 import { formatBytes } from "../lib/format.js";
 import { useI18n } from "../i18n/index.js";
+import { useRef } from "react";
 import { Button, Card, Chip, EmptyState, Notice } from "../ui/primitives.js";
 import { Icon } from "../ui/Icon.js";
 
@@ -11,6 +12,22 @@ export function PacksPage(): ReactElement {
   const { t } = useI18n();
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const upload = async (file: File | undefined): Promise<void> => {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.uploadPack(file);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -34,9 +51,16 @@ export function PacksPage(): ReactElement {
           <p className="page-sub">{t("packs.sub")}</p>
         </div>
         <div className="page-actions">
-          {/* Installing a pack from a folder needs a server filesystem; on a hosted
-              deployment that path does not exist, so the control stays out until the
-              upload-based import ships. */}
+          <Button variant="primary" icon="plus" onClick={() => fileInput.current?.click()} disabled={busy}>
+            {busy ? "جارٍ التثبيت…" : t("packs.import")}
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".zip,application/zip"
+            hidden
+            onChange={(event) => void upload(event.target.files?.[0])}
+          />
         </div>
       </header>
 
@@ -49,7 +73,11 @@ export function PacksPage(): ReactElement {
           icon="layers"
           title={t("packs.empty.title")}
           body={t("packs.empty.body")}
-          action={null}
+          action={
+            <Button variant="primary" icon="plus" onClick={() => fileInput.current?.click()} disabled={busy}>
+              {t("packs.import")}
+            </Button>
+          }
         />
       ) : (
         <div className="grid grid-cards">
@@ -63,9 +91,14 @@ export function PacksPage(): ReactElement {
                     <span className="ltr">v{pack.version}</span>
                   </div>
                 </div>
-                <Chip tone={pack.issues.length === 0 ? "success" : "warning"} dot>
-                  {pack.issues.length === 0 ? t("packs.ok") : t("packs.broken", { n: pack.issues.length })}
-                </Chip>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--s-2)" }}>
+                  <Chip tone={pack.issues.length === 0 ? "success" : "warning"} dot>
+                    {pack.issues.length === 0 ? t("packs.ok") : t("packs.broken", { n: pack.issues.length })}
+                  </Chip>
+                  <a className="hint" href={api.packArchiveUrl(pack.id)} download={`${pack.id}.zip`}>
+                    صدّر
+                  </a>
+                </div>
               </div>
 
               <dl className="kv" style={{ marginTop: "var(--s-4)" }}>
