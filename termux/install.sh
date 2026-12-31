@@ -8,7 +8,9 @@
 set -euo pipefail
 
 REPO="${REPO:-https://github.com/mediantechsol/median-studio.git}"
-DISTRO="${DISTRO:-ubuntu}"
+# Debian، لا Ubuntu: في Ubuntu صار chromium حزمة snap، و snap لا يعمل داخل proot.
+# Debian يوزّع chromium كحزمة عادية، وهو المسار المثبت.
+DISTRO="${DISTRO:-debian}"
 say() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 
 say "١/٢ تجهيز Termux"
@@ -27,6 +29,11 @@ apt-get update -y
 apt-get install -y --no-install-recommends \
   nodejs npm git ca-certificates ffmpeg chromium \
   fonts-noto-core fonts-noto-color-emoji
+# المسار الذي يستخدمه عامل الرندر.
+if [ ! -x /usr/bin/chromium ] && [ -x /usr/bin/chromium-browser ]; then
+  ln -sf /usr/bin/chromium-browser /usr/bin/chromium
+fi
+test -x /usr/bin/chromium || { echo "CHROMIUM_MISSING"; exit 3; }
 cd "\$HOME"
 if [ -d median-studio/.git ]; then
   git -C median-studio pull --ff-only
@@ -46,7 +53,7 @@ cat <<'DONE'
 تم التثبيت.
 
 للتشغيل:
-  proot-distro login ubuntu -- bash -lc 'cd ~/median-studio && npm run start:local'
+  proot-distro login debian -- bash -lc 'cd ~/median-studio && npm run start:local'
 
 ثم من متصفح الجوال:
   http://localhost:8787

@@ -10,12 +10,12 @@ git clone --depth 1 https://github.com/mediantechsol/median-studio.git
 bash median-studio/termux/install.sh
 ```
 
-`install.sh` يثبّت Ubuntu داخل Termux (عبر proot)، ويضع فيه Node و Chromium و ffmpeg والخطوط العربية، ثم ينسخ المشروع داخل Ubuntu ويثبّت اعتمادياته. المستودع عام، فلا يحتاج حساباً ولا مفتاحاً.
+`install.sh` يثبّت Debian داخل Termux (عبر proot)، ويضع فيه Node و Chromium و ffmpeg والخطوط العربية، ثم ينسخ المشروع داخل Debian ويثبّت اعتمادياته. المستودع عام، فلا يحتاج حساباً ولا مفتاحاً.
 
 ## التشغيل — أمر واحد
 
 ```bash
-proot-distro login ubuntu -- bash -lc 'cd ~/median-studio && npm run start:local'
+proot-distro login debian -- bash -lc 'cd ~/median-studio && npm run start:local'
 ```
 
 ثم افتح من متصفح الجوال: `http://localhost:8787`
@@ -36,5 +36,5 @@ proot-distro login ubuntu -- bash -lc 'cd ~/median-studio && npm run start:local
 ## ملاحظات صريحة
 
 - الرندر على الجوال أبطأ من السحابة: ١٠٠ ثانية فيلم قد تأخذ عشر دقائق أو أكثر على جهاز متوسط.
-- لا تُغلق التطبيق أثناء الرندر؛ العملية تعمل داخل Ubuntu وليست خدمة خلفية.
+- لا تُغلق التطبيق أثناء الرندر؛ العملية تعمل داخل Debian وليست خدمة خلفية.
 - مساحة الفيلم: فيلم دقيقتين 1080×1920 يقارب ٣–٥ ميجابايت.
