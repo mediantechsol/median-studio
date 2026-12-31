@@ -192,11 +192,26 @@ const run = (args) =>
     child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${args[0]} exited ${code}`))));
   });
 
+// The runner image does not always carry ffmpeg on PATH; install it here so the
+// job does not need a workflow edit (that file needs the workflows scope).
+async function ensureFfmpeg() {
+  const probe = await new Promise((resolve) => {
+    const child = spawn("ffmpeg", ["-version"], { stdio: "ignore" });
+    child.on("error", () => resolve(false));
+    child.on("exit", (code) => resolve(code === 0));
+  });
+  if (probe) return;
+  console.log("ffmpeg missing, installing");
+  await run(["sudo", "apt-get", "update", "-qq"]);
+  await run(["sudo", "apt-get", "install", "-y", "-qq", "ffmpeg"]);
+}
+
 const out = path.join(outDir, `${renderId}.mp4`);
 const videoArgs = ["-y", "-framerate", String(fps), "-i", path.join(framesDir, "f_%05d.png")];
 if (audioUrl) videoArgs.push("-i", voPath);
 videoArgs.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium");
 if (audioUrl) videoArgs.push("-c:a", "aac", "-b:a", "192k", "-shortest");
 videoArgs.push(out);
+await ensureFfmpeg();
 await run(["ffmpeg", ...videoArgs]);
 console.log("rendered", out);
