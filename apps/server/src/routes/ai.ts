@@ -6,7 +6,7 @@ import { listPacks, loadPack } from "@median/engine";
 import type { Ctx, Router } from "../http.js";
 import { HttpError } from "../http.js";
 import { config } from "../config.js";
-import { getProject, readSheetOrNull, readTranscript, sourcePath, writeSheet, writeTranscript } from "../store.js";
+import { getProject, readSheetOrNull, readSource, readTranscript, writeSheet, writeTranscript } from "../store.js";
 
 const MIME: Record<string, string> = {
   ".mp3": "audio/mpeg",
@@ -31,11 +31,11 @@ function modelConfig(ctx: Ctx): { apiKey: string; model: string } {
 
 export function registerAiRoutes(router: Router): void {
   router.get("/api/projects/:id/source/:kind", async ({ params, res }) => {
-    const file = await sourcePath(params.id ?? "", (params.kind ?? "voiceover") as SourceKind);
-    if (!file) throw new HttpError(404, "لا يوجد ملف مرفوع من هذا النوع");
-    const bytes = await fs.readFile(file);
+    const source = await readSource(params.id ?? "", (params.kind ?? "voiceover") as SourceKind);
+    if (!source) throw new HttpError(404, "لا يوجد ملف مرفوع من هذا النوع");
+    const bytes = source.bytes;
     res.writeHead(200, {
-      "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
+      "content-type": source.mime,
       "content-length": bytes.length,
       "cache-control": "no-store",
     });
@@ -49,12 +49,12 @@ export function registerAiRoutes(router: Router): void {
   router.post("/api/projects/:id/transcribe", async (ctx) => {
     const { params, send } = ctx;
     const id = params.id ?? "";
-    const file = await sourcePath(id, "voiceover");
-    if (!file) throw new HttpError(409, "ارفع التعليق الصوتي أولاً");
+    const source = await readSource(id, "voiceover");
+    if (!source) throw new HttpError(409, "ارفع التعليق الصوتي أولاً");
     const model = modelConfig(ctx);
-    const audio = await fs.readFile(file);
+    const audio = source.bytes;
     try {
-      const result = await transcribeAudio(model, audio, MIME[path.extname(file)] ?? "audio/mpeg");
+      const result = await transcribeAudio(model, audio, source.mime);
       const stored = await writeTranscript(id, {
         transcript: result.transcript,
         words: result.words,

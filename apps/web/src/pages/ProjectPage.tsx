@@ -210,8 +210,8 @@ export function ProjectPage({ id, navigate }: { id: string; navigate: (to: strin
           }}
         />
       ) : null}
-      {tab === "proof" ? <RenderPanel project={project} mode="proof" /> : null}
-      {tab === "render" ? <RenderPanel project={project} mode="full" /> : null}
+      {tab === "proof" ? <RenderPanel project={project} sheet={sheet} mode="proof" /> : null}
+      {tab === "render" ? <RenderPanel project={project} sheet={sheet} mode="full" /> : null}
     </div>
   );
 }

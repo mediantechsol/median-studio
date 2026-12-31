@@ -11,12 +11,14 @@ import { formatSeconds } from "../lib/format.js";
 
 interface Props {
   project: ProjectMeta;
+  /** The sheet the project page already loaded — never re-fetched here. */
+  sheet: DirectorSheet | null;
   mode: "proof" | "full";
 }
 
 const PROOF_SECONDS = 15;
 
-export function RenderPanel({ project, mode }: Props): ReactElement {
+export function RenderPanel({ project, sheet: initialSheet, mode }: Props): ReactElement {
   const { t } = useI18n();
   const [sheet, setSheet] = useState<DirectorSheet | null>(null);
   const [pack, setPack] = useState<InstalledPack | null>(null);
@@ -39,9 +41,10 @@ export function RenderPanel({ project, mode }: Props): ReactElement {
     let alive = true;
     (async () => {
       try {
-        const [{ sheet: loaded }, packData] = await Promise.all([api.getSheet(project.id), api.getPack(project.packId)]);
+        const packData = await api.getPack(project.packId);
         if (!alive) return;
         setPack(packData);
+        const loaded = initialSheet;
         if (!loaded) {
           setReady(true);
           return;
@@ -87,7 +90,7 @@ export function RenderPanel({ project, mode }: Props): ReactElement {
     return () => {
       alive = false;
     };
-  }, [project.id, project.packId, project.sources, mode]);
+  }, [project.id, project.packId, project.sources, mode, initialSheet]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
