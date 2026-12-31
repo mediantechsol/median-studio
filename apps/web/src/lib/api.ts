@@ -123,6 +123,9 @@ export const api = {
     }).then((r) => json<InstalledPack>(r)),
 
   packArchiveUrl: (id: string): string => `/api/packs/${id}/archive`,
+
+  deletePack: (id: string): Promise<{ deleted: boolean }> =>
+    fetch(`/api/packs/${id}`, { method: "DELETE" }).then((r) => json<{ deleted: boolean }>(r)),
 };
 
 export interface StoredTranscript {

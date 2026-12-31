@@ -14,6 +14,7 @@ export function PacksPage(): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const upload = async (file: File | undefined): Promise<void> => {
@@ -22,6 +23,21 @@ export function PacksPage(): ReactElement {
     setError(null);
     try {
       await api.uploadPack(file);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Two taps, because a pack holds work: the stage, the fonts, the assets. */
+  const remove = async (id: string): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deletePack(id);
+      setConfirming(null);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -113,6 +129,25 @@ export function PacksPage(): ReactElement {
                   <a className="hint" href={api.packArchiveUrl(pack.id)} download={`${pack.id}.zip`}>
                     صدّر
                   </a>
+                  {confirming === pack.id ? (
+                    <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center" }}>
+                      <Button variant="ghost" size="sm" onClick={() => void remove(pack.id)} disabled={busy}>
+                        تأكيد الحذف
+                      </Button>
+                      <button className="hint" type="button" onClick={() => setConfirming(null)} style={{ background: "none", border: 0, cursor: "pointer" }}>
+                        إلغاء
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      className="hint"
+                      type="button"
+                      onClick={() => setConfirming(pack.id)}
+                      style={{ background: "none", border: 0, cursor: "pointer", color: "var(--danger, #d33)" }}
+                    >
+                      حذف
+                    </button>
+                  )}
                 </div>
               </div>
 
