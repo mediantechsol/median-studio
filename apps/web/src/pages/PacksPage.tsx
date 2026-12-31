@@ -4,16 +4,13 @@ import type { InstalledPack } from "@median/schema";
 import { api } from "../lib/api.js";
 import { formatBytes } from "../lib/format.js";
 import { useI18n } from "../i18n/index.js";
-import { Button, Card, Chip, EmptyState, Field, Modal, Notice } from "../ui/primitives.js";
+import { Button, Card, Chip, EmptyState, Notice } from "../ui/primitives.js";
 import { Icon } from "../ui/Icon.js";
 
 export function PacksPage(): ReactElement {
   const { t } = useI18n();
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [path, setPath] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -29,21 +26,6 @@ export function PacksPage(): ReactElement {
     void load();
   }, [load]);
 
-  const install = async (): Promise<void> => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.importPack(path);
-      setImporting(false);
-      setPath("");
-      await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="page">
       <header className="page-head">
@@ -52,9 +34,9 @@ export function PacksPage(): ReactElement {
           <p className="page-sub">{t("packs.sub")}</p>
         </div>
         <div className="page-actions">
-          <Button variant="primary" icon="plus" onClick={() => setImporting(true)}>
-            {t("packs.import")}
-          </Button>
+          {/* Installing a pack from a folder needs a server filesystem; on a hosted
+              deployment that path does not exist, so the control stays out until the
+              upload-based import ships. */}
         </div>
       </header>
 
@@ -67,11 +49,7 @@ export function PacksPage(): ReactElement {
           icon="layers"
           title={t("packs.empty.title")}
           body={t("packs.empty.body")}
-          action={
-            <Button variant="primary" icon="plus" onClick={() => setImporting(true)}>
-              {t("packs.import")}
-            </Button>
-          }
+          action={null}
         />
       ) : (
         <div className="grid grid-cards">
@@ -122,33 +100,6 @@ export function PacksPage(): ReactElement {
         </div>
       )}
 
-      {importing ? (
-        <Modal
-          title={t("packs.import")}
-          onClose={() => setImporting(false)}
-          actions={
-            <>
-              <Button variant="ghost" onClick={() => setImporting(false)}>
-                {t("common.cancel")}
-              </Button>
-              <Button variant="primary" onClick={() => void install()} disabled={busy || path.trim().length === 0}>
-                {t("packs.import")}
-              </Button>
-            </>
-          }
-        >
-          <Field label={t("packs.importPath")} hint={t("packs.importHint")}>
-            <input
-              className="input"
-              dir="ltr"
-              value={path}
-              autoFocus
-              placeholder="/home/anas/packs/bariq-glossy"
-              onChange={(event) => setPath(event.target.value)}
-            />
-          </Field>
-        </Modal>
-      ) : null}
     </div>
   );
 }
