@@ -27,6 +27,12 @@ fi
 # Termux تحمل 8.8.8.8 وحدها في resolv.conf، وبعض الشبكات تحجبها.
 if [ "$dns_broken" = "1" ]; then
   {
+    # أولاً خوادم أندرويد نفسها (هي ما يستخدمه المتصفح الذي يعمل عنده)،
+    # ثم خوادم عامة. بعض الشبكات تحجب العام وتسمح بخوادمها فقط.
+    for prop in net.dns1 net.dns2 net.dns3 net.dns4; do
+      value=$(getprop "$prop" 2>/dev/null | tr -d ' ')
+      [ -n "$value" ] && echo "nameserver $value"
+    done
     echo "nameserver 1.1.1.1"
     echo "nameserver 8.8.8.8"
   } > "$PREFIX/etc/resolv.conf" 2>/dev/null || true
