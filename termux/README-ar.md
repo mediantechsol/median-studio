@@ -33,6 +33,17 @@ proot-distro login debian -- bash -lc 'cd ~/median-studio && npm run start:local
 
 وفي الواجهة: تبويب «الرندر» ← «ارندر على هذا الجهاز» ← «نزّل الفيلم».
 
+## لو فشل التثبيت في أول خطوة
+
+أغلب ذلك DNS على الجوال، لا مشكلة في المشروع. الأعراض: `apt` يقول "No address associated with hostname" أو `git` يقول "Could not resolve host".
+
+```bash
+echo "nameserver 8.8.8.8" > $PREFIX/etc/resolv.conf
+echo "nameserver 1.1.1.1" >> $PREFIX/etc/resolv.conf
+```
+
+ثم أعد المحاولة. وبدّل بين Wi-Fi وبيانات الجوال قبل ذلك لو أمكن.
+
 ## ملاحظات صريحة
 
 - الرندر على الجوال أبطأ من السحابة: ١٠٠ ثانية فيلم قد تأخذ عشر دقائق أو أكثر على جهاز متوسط.
