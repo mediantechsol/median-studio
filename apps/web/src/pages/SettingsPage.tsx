@@ -71,7 +71,6 @@ export function SettingsPage(): ReactElement {
           action={saved ? <Chip tone="success" dot>{t("settings.saved")}</Chip> : null}
         />
         <div className="card-body grid" style={{ gap: "var(--s-4)" }}>
-          <p className="hint">{t("settings.modelsHint")}</p>
           <div className="row">
             <div className="field" style={{ flex: 1, minWidth: 220 }}>
               <span className="label">النموذج</span>
@@ -122,13 +121,15 @@ export function SettingsPage(): ReactElement {
           <div className="list-row" style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
             <span className="hint">حالة المفتاح على الخادم</span>
             <span>
-              {view?.keyState.gemini?.configured ? (
+              {view === null ? (
+                <span className="hint">…</span>
+              ) : view.keyState.gemini?.configured ? (
                 <Chip tone="success" dot>
-                  مضبوط في البيئة
+                  مضبوط في البيئة — لا تحتاج إدخال مفتاح
                 </Chip>
               ) : (
-                <Chip tone="neutral" dot>
-                  غير مضبوط — يُستخدم مفتاح المتصفح
+                <Chip tone="warning" dot>
+                  غير مضبوط على الخادم — أدخل مفتاحاً في الأعلى
                 </Chip>
               )}
             </span>

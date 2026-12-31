@@ -105,7 +105,7 @@ export function registerAiRoutes(router: Router): void {
         {
           id: "gemini",
           name: "Google Gemini",
-          models: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"],
+          models: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.8-flash"],
           tasks: ["transcribe", "sheet"],
           keyEnv: "GEMINI_API_KEY",
           keyConfigured: Boolean(process.env.GEMINI_API_KEY),
