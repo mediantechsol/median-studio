@@ -31,6 +31,10 @@ export function registerPackRoutes(router: Router): void {
       ? "font/otf"
       : relative.endsWith(".ttf")
         ? "font/ttf"
+        : relative.endsWith(".woff2")
+          ? "font/woff2"
+          : relative.endsWith(".woff")
+            ? "font/woff"
         : relative.endsWith(".mp3")
           ? "audio/mpeg"
           : relative.endsWith(".js")

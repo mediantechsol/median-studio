@@ -1813,7 +1813,7 @@ function registerPackRoutes(router2) {
     const file = resolveInside(packDir, relative);
     const bytes = await fs5.readFile(file).catch(() => null);
     if (!bytes) throw new HttpError(404, "\u0645\u0644\u0641 \u0627\u0644\u062D\u0632\u0645\u0629 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F");
-    const type = relative.endsWith(".otf") ? "font/otf" : relative.endsWith(".ttf") ? "font/ttf" : relative.endsWith(".mp3") ? "audio/mpeg" : relative.endsWith(".js") ? "text/javascript; charset=utf-8" : relative.endsWith(".md") ? "text/markdown; charset=utf-8" : "application/octet-stream";
+    const type = relative.endsWith(".otf") ? "font/otf" : relative.endsWith(".ttf") ? "font/ttf" : relative.endsWith(".woff2") ? "font/woff2" : relative.endsWith(".woff") ? "font/woff" : relative.endsWith(".mp3") ? "audio/mpeg" : relative.endsWith(".js") ? "text/javascript; charset=utf-8" : relative.endsWith(".md") ? "text/markdown; charset=utf-8" : "application/octet-stream";
     res.writeHead(200, { "content-type": type, "content-length": bytes.length, "cache-control": "public, max-age=600" });
     res.end(bytes);
   });
