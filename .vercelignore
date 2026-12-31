@@ -1,0 +1,5 @@
+_ref/
+data/
+node_modules/
+apps/*/node_modules/
+*.log

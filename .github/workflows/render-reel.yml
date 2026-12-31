@@ -1,0 +1,49 @@
+name: render-reel
+
+# The studio dispatches this with the AI-written scene code for one film.
+# Runs Chrome + ffmpeg where they exist, then publishes the MP4 to the
+# `renders` branch so the app can pick it up by path.
+
+on:
+  repository_dispatch:
+    types: [render-reel]
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Render
+        env:
+          PAYLOAD: ${{ toJson(github.event.client_payload) }}
+        run: node scripts/render-worker.mjs
+
+      - name: Publish to renders branch
+        run: |
+          set -euo pipefail
+          ID=$(echo "$PAYLOAD" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).renderId))")
+          FILE="out/${ID}.mp4"
+          test -f "$FILE"
+          git config user.name "Median Render Worker"
+          git config user.email "median.tech.sol@gmail.com"
+          git checkout --orphan renders-work 2>/dev/null || git checkout renders-work
+          git rm -r --cached . >/dev/null 2>&1 || true
+          mkdir -p renders
+          cp "$FILE" "renders/${ID}.mp4"
+          git add -f "renders/${ID}.mp4"
+          git commit -m "render ${ID}"
+          git push origin HEAD:renders --force

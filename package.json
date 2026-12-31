@@ -1,0 +1,33 @@
+{
+  "name": "median-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Median Studio — motion-graphics reel studio driven by style packs",
+  "engines": {
+    "node": "22.x"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev --workspace @median/server",
+    "dev:web": "npm run dev --workspace @median/web",
+    "build": "node scripts/copy-packs.mjs && npm run build --workspace @median/web",
+    "start": "npm run start --workspace @median/server",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:api": "esbuild apps/server/src/lambda.ts --bundle --platform=node --target=node22 --format=esm --outfile=api/index.mjs --external:node:* --log-level=warning"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "esbuild": "^0.24.2",
+    "fflate": "^0.8.4",
+    "puppeteer-core": "^26.3.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
+  }
+}

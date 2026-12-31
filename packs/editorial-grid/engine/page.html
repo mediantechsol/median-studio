@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="fonts.css">
+<style>
+  html,body{margin:0;padding:0;background:#111;overflow:hidden;}
+  #stage{position:relative;width:1080px;height:1920px;overflow:hidden;
+         font-family:'Source Arabic Sans',sans-serif;
+         font-kerning:normal;text-rendering:geometricPrecision;
+         -webkit-font-smoothing:antialiased;}
+  .paper{position:absolute;inset:0;pointer-events:none;}
+  #paperGrid{background-color:transparent !important;}
+  .scene{position:absolute;inset:0;}
+  .line{position:absolute;left:0;width:1080px;display:flex;justify-content:center;align-items:baseline;
+        direction:rtl;white-space:nowrap;}
+  .line .w{display:inline-block;will-change:transform,opacity;}
+  #vignette{position:absolute;inset:0;pointer-events:none;}
+  #grain{position:absolute;inset:0;pointer-events:none;}
+  .card{position:absolute;overflow:hidden;}
+  .curcard{position:absolute;overflow:hidden;}
+  .fdot{position:absolute;border-radius:50%;}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="paperBase" class="paper"></div>
+  <div id="paperGrid" class="paper"></div>
+  <div id="scene1" class="scene"></div>
+  <div id="scene2" class="scene"></div>
+  <div id="scene3" class="scene"></div>
+  <div id="scene4" class="scene"></div>
+  <div id="scene5" class="scene"></div>
+  <div id="scene6" class="scene"></div>
+  <div id="scene7" class="scene"></div>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs id="filterdefs"></defs></svg>
+<script src="gsap.min.js"></script>
+<script src="../styles/editorial-grid.constants.js"></script>
+<script src="lib/motion-lib.js"></script>
+<script src="scenes.constants.js"></script>
+<script src="reference/scenes.js"></script>
+<script src="reference/scenes2.js"></script>
+</body>
+</html>

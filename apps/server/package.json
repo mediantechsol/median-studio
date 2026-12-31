@@ -1,0 +1,16 @@
+{
+  "name": "@median/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@median/engine": "0.1.0",
+    "@median/schema": "0.1.0",
+    "@neondatabase/serverless": "^1.0.2"
+  }
+}
