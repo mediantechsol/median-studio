@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 import type { InstalledPack, ProjectSummary } from "@median/schema";
 import { api } from "../lib/api.js";
@@ -14,7 +15,7 @@ const STATUS_TONE = {
   rendered: "success",
 } as const;
 
-export function ProjectsPage({ navigate }: { navigate: (to: string) => void }): JSX.Element {
+export function ProjectsPage({ navigate }: { navigate: (to: string) => void }): ReactElement {
   const { t } = useI18n();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [packs, setPacks] = useState<InstalledPack[]>([]);

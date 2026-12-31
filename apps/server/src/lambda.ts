@@ -10,6 +10,7 @@ import { Router, createCtx, HttpError } from "./http.js";
 import { registerPackRoutes } from "./routes/packs.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
+import { registerAiRoutes } from "./routes/ai.js";
 import { config } from "./config.js";
 import { ensureDemoProject } from "./demo.js";
 
@@ -22,6 +23,7 @@ router.get("/api/health", ({ send }) => send(200, { ok: true, service: "median-s
 registerPackRoutes(router);
 registerProjectRoutes(router);
 registerSettingsRoutes(router);
+registerAiRoutes(router);
 
 interface VercelRequest extends IncomingMessage {
   body?: unknown;

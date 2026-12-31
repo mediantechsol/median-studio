@@ -6,12 +6,14 @@ import { ensureDataDirs } from "./store.js";
 import { registerPackRoutes } from "./routes/packs.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
+import { registerAiRoutes } from "./routes/ai.js";
 
 const router = new Router();
 router.get("/api/health", ({ send }) => send(200, { ok: true, service: "median-studio", version: "0.1.0" }));
 registerPackRoutes(router);
 registerProjectRoutes(router);
 registerSettingsRoutes(router);
+registerAiRoutes(router);
 
 await ensureDataDirs();
 

@@ -9,6 +9,7 @@ const KEY_ENV: Record<string, string> = {
   openai: "OPENAI_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
   "local-whisper": "",
+  gemini: "GEMINI_API_KEY",
 };
 
 export function registerSettingsRoutes(router: Router): void {

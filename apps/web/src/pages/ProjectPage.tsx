@@ -1,10 +1,12 @@
+import type { ReactElement } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DirectorSheet, PackIssue, ProjectMeta } from "@median/schema";
 import type { RenderPlan } from "@median/engine";
-import { api } from "../lib/api.js";
+import { api, type StoredTranscript } from "../lib/api.js";
 import { formatBytes, formatDate } from "../lib/format.js";
 import { useI18n } from "../i18n/index.js";
 import { Button, Card, CardHead, Chip, EmptyState, Notice, Tabs } from "../ui/primitives.js";
+import { RenderPanel } from "./RenderPanel.js";
 import { Icon } from "../ui/Icon.js";
 
 type TabId = "source" | "sheet" | "proof" | "render";
@@ -17,7 +19,7 @@ const STATUS_TONE = {
   rendered: "success",
 } as const;
 
-export function ProjectPage({ id, navigate }: { id: string; navigate: (to: string) => void }): JSX.Element {
+export function ProjectPage({ id, navigate }: { id: string; navigate: (to: string) => void }): ReactElement {
   const { t } = useI18n();
   const [project, setProject] = useState<ProjectMeta | null>(null);
   const [sheet, setSheet] = useState<DirectorSheet | null>(null);
@@ -114,16 +116,44 @@ export function ProjectPage({ id, navigate }: { id: string; navigate: (to: strin
           }}
         />
       ) : null}
-      {tab === "proof" ? <PlanTab projectId={project.id} mode="proof" /> : null}
-      {tab === "render" ? <PlanTab projectId={project.id} mode="full" /> : null}
+      {tab === "proof" ? <RenderPanel project={project} mode="proof" /> : null}
+      {tab === "render" ? <RenderPanel project={project} mode="full" /> : null}
     </div>
   );
 }
 
-function SourceTab({ project, onChanged }: { project: ProjectMeta; onChanged: () => Promise<void> }): JSX.Element {
+function SourceTab({ project, onChanged }: { project: ProjectMeta; onChanged: () => Promise<void> }): ReactElement {
   const { t } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<StoredTranscript | null>(null);
+  const hasVoice = project.sources.some((source) => source.kind === "voiceover");
+
+  useEffect(() => {
+    api
+      .getTranscript(project.id)
+      .then((result) => setTranscript(result.transcript))
+      .catch(() => setTranscript(null));
+  }, [project.id]);
+
+  const runTranscribe = async (): Promise<void> => {
+    setBusy("transcribe");
+    setError(null);
+    try {
+      const result = await api.transcribe(project.id);
+      setTranscript(result);
+      await onChanged();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setError(
+        message.includes("مفتاح")
+          ? "ما في مفتاح نموذج. افتح الإعدادات ← النماذج، أضف مفتاح Gemini (مجاني من AI Studio)، احفظ، وارجع هنا."
+          : message,
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const upload = async (kind: "voiceover" | "reference", file: File | undefined): Promise<void> => {
     if (!file) return;
@@ -159,6 +189,36 @@ function SourceTab({ project, onChanged }: { project: ProjectMeta; onChanged: ()
             busy={busy === "reference"}
             onFile={(file) => void upload("reference", file)}
           />
+        </div>
+      </Card>
+
+      <Card>
+        <CardHead
+          title="تفريغ الصوت"
+          action={
+            hasVoice ? (
+              <Button variant="primary" size="sm" icon="spark" onClick={() => void runTranscribe()} disabled={busy === "transcribe"}>
+                {busy === "transcribe" ? "جارٍ التفريغ…" : transcript ? "أعد التفريغ" : "فرّغ الصوت"}
+              </Button>
+            ) : null
+          }
+        />
+        <div className="card-body">
+          {!hasVoice ? (
+            <p className="hint">ارفع التعليق الصوتي أولاً، ثم يُفرَّغ بتوقيت كل كلمة — وهو أساس الورقة والحركة.</p>
+          ) : transcript ? (
+            <div className="grid" style={{ gap: "var(--s-2)" }}>
+              <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center", color: "var(--success-500)" }}>
+                <Icon name="check" size={16} />
+                <span>
+                  {transcript.words.length} كلمة · <span className="ltr">{transcript.model}</span>
+                </span>
+              </div>
+              <p style={{ color: "var(--text)", fontSize: "var(--fs-13)", lineHeight: 1.8 }}>{transcript.transcript}</p>
+            </div>
+          ) : (
+            <p className="hint">لم يُفرَّغ بعد. التفريغ يقرأ الملف ويعيد كل كلمة بتوقيتها.</p>
+          )}
         </div>
       </Card>
 
@@ -199,7 +259,7 @@ function Dropzone({
   hint: string;
   busy: boolean;
   onFile: (file: File | undefined) => void;
-}): JSX.Element {
+}): ReactElement {
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -254,9 +314,23 @@ function SheetTab({
   sheet: DirectorSheet | null;
   issues: PackIssue[];
   onSaved: (sheet: DirectorSheet, issues: PackIssue[]) => void;
-}): JSX.Element {
+}): ReactElement {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const generate = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.generateSheet(project.id);
+      onSaved(result.sheet, result.issues);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const createDraft = async (): Promise<void> => {
     setBusy(true);
@@ -298,9 +372,14 @@ function SheetTab({
         title={t("sheet.empty.title")}
         body={t("sheet.empty.body")}
         action={
-          <Button variant="primary" icon="plus" onClick={() => void createDraft()} disabled={busy}>
-            {t("sheet.create")}
-          </Button>
+          <div style={{ display: "flex", gap: "var(--s-2)", flexWrap: "wrap", justifyContent: "center" }}>
+            <Button variant="primary" icon="spark" onClick={() => void generate()} disabled={busy}>
+              {busy ? "جارٍ بناء الورقة من صوتك…" : "أنشئ الورقة من الصوت"}
+            </Button>
+            <Button variant="secondary" icon="plus" onClick={() => void createDraft()} disabled={busy}>
+              {t("sheet.create")}
+            </Button>
+          </div>
         }
       />
     );
@@ -308,10 +387,18 @@ function SheetTab({
 
   return (
     <div className="grid" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
+      {error ? <Notice tone="danger">{error}</Notice> : null}
       <Card>
         <CardHead
           title={t("sheet.scenes")}
-          action={<Chip tone="brand">{t("sheet.version", { n: sheet.version })}</Chip>}
+          action={
+            <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center" }}>
+              <Chip tone="brand">{t("sheet.version", { n: sheet.version })}</Chip>
+              <Button variant="secondary" size="sm" icon="spark" onClick={() => void generate()} disabled={busy}>
+                أعد البناء من الصوت
+              </Button>
+            </div>
+          }
         />
         <div>
           {sheet.scenes.map((scene) => (
@@ -376,88 +463,6 @@ function SheetTab({
               ))}
             </div>
           )}
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-function PlanTab({ projectId, mode }: { projectId: string; mode: "proof" | "full" }): JSX.Element {
-  const { t } = useI18n();
-  const [plan, setPlan] = useState<RenderPlan | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .renderPlan(projectId, mode)
-      .then((result) => {
-        if (alive) setPlan(result);
-      })
-      .catch((cause: unknown) => {
-        if (alive) setError(cause instanceof Error ? cause.message : String(cause));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [projectId, mode]);
-
-  if (error) return <Notice tone="danger">{error}</Notice>;
-  if (!plan) return <Card className="card-pad">{t("common.loading")}</Card>;
-
-  return (
-    <div className="grid" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
-      <Card>
-        <CardHead
-          title={mode === "proof" ? t("plan.proof") : t("plan.full")}
-          action={
-            <Chip tone="neutral">
-              <span className="ltr">{t("plan.frames", { from: plan.fromFrame, to: plan.toFrame })}</span>
-            </Chip>
-          }
-        />
-        <div className="card-body">
-          <p className="hint" style={{ marginBottom: "var(--s-4)" }}>
-            {mode === "proof" ? t("plan.proofHint") : t("plan.fullHint")}
-          </p>
-          {plan.steps.map((step, index) => (
-            <div className="plan-step" key={step.id}>
-              <span className="plan-index">{index + 1}</span>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--text-strong)" }}>
-                  {step.title}
-                </div>
-                <div className="plan-cmd">{`${step.command} ${step.args.join(" ")}`}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      <Card>
-        <CardHead title={plan.blockers.length === 0 ? t("plan.noBlockers") : t("plan.blockers")} />
-        <div className="card-body grid" style={{ gap: "var(--s-2)" }}>
-          {plan.blockers.length === 0 ? (
-            <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center", color: "var(--success-500)" }}>
-              <Icon name="check" size={16} />
-              {t("plan.noBlockers")}
-            </div>
-          ) : (
-            plan.blockers.map((blocker) => (
-              <div className="notice notice-warn" key={blocker}>
-                <Icon name="alert" size={16} />
-                <span>{blocker}</span>
-              </div>
-            ))
-          )}
-          <div>
-            <Button variant="primary" icon="play" disabled>
-              {t("plan.run")}
-            </Button>
-            <span className="hint" style={{ marginInlineStart: "var(--s-3)" }}>
-              {t("plan.runSoon")}
-            </span>
-          </div>
         </div>
       </Card>
     </div>

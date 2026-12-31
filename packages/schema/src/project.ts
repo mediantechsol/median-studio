@@ -45,6 +45,8 @@ export interface ProjectMeta {
   sources: SourceAsset[];
   sheetVersion: number;
   renders: RenderRecord[];
+  /** Present once the voice-over has been transcribed. */
+  transcript?: { wordCount: number; model: string; createdAt: string };
 }
 
 export interface ProjectSummary extends ProjectMeta {

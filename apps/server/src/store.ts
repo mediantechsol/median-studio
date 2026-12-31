@@ -146,6 +146,46 @@ export async function writeSheet(id: string, sheet: DirectorSheet): Promise<Dire
   return next;
 }
 
+const TRANSCRIPT = "work/transcript.json";
+
+export interface StoredTranscript {
+  transcript: string;
+  words: Array<{ text: string; startSec: number; endSec: number }>;
+  model: string;
+  createdAt: string;
+}
+
+export async function readTranscript(id: string): Promise<StoredTranscript | null> {
+  try {
+    return await readJson<StoredTranscript>(path.join(projectPath(id), TRANSCRIPT));
+  } catch {
+    return null;
+  }
+}
+
+export async function writeTranscript(id: string, value: StoredTranscript): Promise<StoredTranscript> {
+  await writeJson(path.join(projectPath(id), TRANSCRIPT), value);
+  const meta = await getProject(id);
+  await writeJson(path.join(projectPath(id), META), {
+    ...meta,
+    transcript: { wordCount: value.words.length, model: value.model, createdAt: value.createdAt },
+    updatedAt: new Date().toISOString(),
+  } satisfies ProjectMeta);
+  return value;
+}
+
+/** Absolute path of an uploaded source file, or null when it was never uploaded. */
+export async function sourcePath(id: string, kind: SourceKind): Promise<string | null> {
+  const dir = path.join(projectPath(id), "source");
+  try {
+    const files = await fs.readdir(dir);
+    const match = files.find((name) => name.startsWith(`${kind}-`));
+    return match ? path.join(dir, match) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const projectDir = projectPath;
 
 export interface StudioSettings {

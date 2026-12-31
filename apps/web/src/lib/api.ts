@@ -1,5 +1,6 @@
 import type { DirectorSheet, InstalledPack, PackIssue, ProjectMeta, ProjectSummary } from "@median/schema";
 import type { RenderPlan } from "@median/engine";
+import { modelHeaders } from "./models.js";
 
 const json = async <T>(response: Response): Promise<T> => {
   if (!response.ok) {
@@ -20,50 +21,72 @@ export interface StudioSettingsView {
 }
 
 export const api = {
-  health: (): Promise<{ ok: boolean; version: string }> => fetch("/api/health").then(json),
+  health: (): Promise<{ ok: boolean; version: string }> => fetch("/api/health").then((r) => json<{ ok: boolean; version: string }>(r)),
 
-  listProjects: (): Promise<{ projects: ProjectSummary[] }> => fetch("/api/projects").then(json),
+  listProjects: (): Promise<{ projects: ProjectSummary[] }> => fetch("/api/projects").then((r) => json<{ projects: ProjectSummary[] }>(r)),
 
   getProject: (id: string): Promise<{ project: ProjectMeta; sheet: DirectorSheet | null }> =>
-    fetch(`/api/projects/${id}`).then(json),
+    fetch(`/api/projects/${id}`).then((r) => json<{ project: ProjectMeta; sheet: DirectorSheet | null }>(r)),
 
   createProject: (input: { name: string; packId: string }): Promise<ProjectMeta> =>
     fetch("/api/projects", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
-    }).then(json),
+    }).then((r) => json<ProjectMeta>(r)),
 
   deleteProject: (id: string): Promise<{ deleted: boolean }> =>
-    fetch(`/api/projects/${id}`, { method: "DELETE" }).then(json),
+    fetch(`/api/projects/${id}`, { method: "DELETE" }).then((r) => json<{ deleted: boolean }>(r)),
 
   uploadSource: (id: string, kind: string, file: File): Promise<ProjectMeta> =>
     fetch(`/api/projects/${id}/source?kind=${encodeURIComponent(kind)}&filename=${encodeURIComponent(file.name)}`, {
       method: "POST",
       headers: { "content-type": "application/octet-stream" },
       body: file,
-    }).then(json),
+    }).then((r) => json<ProjectMeta>(r)),
 
-  getSheet: (id: string): Promise<{ sheet: DirectorSheet | null }> => fetch(`/api/projects/${id}/sheet`).then(json),
+  getSheet: (id: string): Promise<{ sheet: DirectorSheet | null }> => fetch(`/api/projects/${id}/sheet`).then((r) => json<{ sheet: DirectorSheet | null }>(r)),
 
   putSheet: (id: string, sheet: DirectorSheet): Promise<{ sheet: DirectorSheet; issues: PackIssue[] }> =>
     fetch(`/api/projects/${id}/sheet`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(sheet),
-    }).then(json),
+    }).then((r) => json<{ sheet: DirectorSheet; issues: PackIssue[] }>(r)),
 
   renderPlan: (id: string, mode: "proof" | "full"): Promise<RenderPlan> =>
-    fetch(`/api/projects/${id}/render-plan?mode=${mode}`).then(json),
+    fetch(`/api/projects/${id}/render-plan?mode=${mode}`).then((r) => json<RenderPlan>(r)),
 
-  listPacks: (): Promise<{ packs: InstalledPack[] }> => fetch("/api/packs").then(json),
+  listPacks: (): Promise<{ packs: InstalledPack[] }> => fetch("/api/packs").then((r) => json<{ packs: InstalledPack[] }>(r)),
 
   importPack: (sourcePath: string): Promise<InstalledPack> =>
     fetch("/api/packs/import", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sourcePath }),
-    }).then(json),
+    }).then((r) => json<InstalledPack>(r)),
 
-  settings: (): Promise<StudioSettingsView> => fetch("/api/settings").then(json),
+  settings: (): Promise<StudioSettingsView> => fetch("/api/settings").then((r) => json<StudioSettingsView>(r)),
+
+  getPack: (id: string): Promise<InstalledPack> => fetch(`/api/packs/${id}`).then((r) => json<InstalledPack>(r)),
+
+  getTranscript: (id: string): Promise<{ transcript: StoredTranscript | null }> =>
+    fetch(`/api/projects/${id}/transcript`).then((r) => json<{ transcript: StoredTranscript | null }>(r)),
+
+  transcribe: (id: string): Promise<StoredTranscript> =>
+    fetch(`/api/projects/${id}/transcribe`, { method: "POST", headers: modelHeaders() }).then((r) => json<StoredTranscript>(r)),
+
+  generateSheet: (id: string): Promise<{ sheet: DirectorSheet; issues: PackIssue[] }> =>
+    fetch(`/api/projects/${id}/sheet/generate`, { method: "POST", headers: modelHeaders() }).then((r) =>
+      json<{ sheet: DirectorSheet; issues: PackIssue[] }>(r),
+    ),
+
+  sourceUrl: (id: string, kind: string): string => `/api/projects/${id}/source/${kind}`,
 };
+
+export interface StoredTranscript {
+  transcript: string;
+  words: Array<{ text: string; startSec: number; endSec: number }>;
+  model: string;
+  createdAt: string;
+}

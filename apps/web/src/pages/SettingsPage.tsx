@@ -1,14 +1,26 @@
+import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 import { api, type StudioSettingsView } from "../lib/api.js";
+import { readModelSettings, writeModelSettings, type ModelSettings } from "../lib/models.js";
 import { useI18n } from "../i18n/index.js";
 import { Button, Card, CardHead, Chip, Notice } from "../ui/primitives.js";
 
 const TASKS = ["analyze", "sheet", "transcribe", "voice"] as const;
 
-export function SettingsPage(): JSX.Element {
+const MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
+
+export function SettingsPage(): ReactElement {
   const { t, locale, setLocale } = useI18n();
   const [view, setView] = useState<StudioSettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [model, setModel] = useState<ModelSettings>(readModelSettings);
+  const [saved, setSaved] = useState(false);
+
+  const saveModel = (): void => {
+    writeModelSettings(model);
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 1600);
+  };
 
   useEffect(() => {
     api
@@ -52,37 +64,63 @@ export function SettingsPage(): JSX.Element {
       </Card>
 
       <Card>
-        <CardHead title={t("settings.models")} />
-        <div className="card-body">
-          {view === null ? (
-            <p className="hint">{t("common.loading")}</p>
-          ) : (
-            <div className="table">
-              <div className="table-head">
-                <span>{t("settings.task")}</span>
-                <span>{t("settings.provider")}</span>
-                <span>{t("settings.model")}</span>
-                <span>{t("settings.key")}</span>
-              </div>
-              {TASKS.map((task) => {
-                const model = view.settings.models.find((entry) => entry.task === task);
-                const key = model ? view.keyState[model.provider] : undefined;
-                return (
-                  <div className="table-row" key={task}>
-                    <span style={{ color: "var(--text-strong)", fontWeight: 500 }}>{t(`settings.task.${task}`)}</span>
-                    <span className="ltr" style={{ justifySelf: "start" }}>{model?.provider ?? t("common.none")}</span>
-                    <span className="ltr" style={{ justifySelf: "start" }}>{model?.model ?? "—"}</span>
-                    <span style={{ display: "flex", gap: "var(--s-2)", alignItems: "center", flexWrap: "wrap" }}>
-                      <Chip tone={key?.configured ? "success" : "neutral"} dot>
-                        {key?.configured ? t("settings.keySet") : t("settings.keyMissing")}
-                      </Chip>
-                      {key?.envVar ? <code className="mono">{key.envVar}</code> : null}
-                    </span>
-                  </div>
-                );
-              })}
+        <CardHead
+          title={t("settings.models")}
+          action={saved ? <Chip tone="success" dot>{t("settings.saved")}</Chip> : null}
+        />
+        <div className="card-body grid" style={{ gap: "var(--s-4)" }}>
+          <p className="hint">{t("settings.modelsHint")}</p>
+          <div className="row">
+            <div className="field" style={{ flex: 1, minWidth: 220 }}>
+              <span className="label">النموذج</span>
+              <select
+                className="select"
+                value={model.model}
+                onChange={(event) => setModel({ ...model, model: event.target.value })}
+              >
+                {MODELS.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
+            <div className="field" style={{ flex: 2, minWidth: 260 }}>
+              <span className="label">مفتاح Gemini</span>
+              <input
+                className="input"
+                type="password"
+                dir="ltr"
+                placeholder="AIza…"
+                value={model.apiKey}
+                onChange={(event) => setModel({ ...model, apiKey: event.target.value })}
+              />
+              <span className="hint">
+                يُحفظ في متصفحك فقط، ويُرسل مع كل طلب. مفتاح مجاني من{" "}
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+                  AI Studio
+                </a>
+                .
+              </span>
+            </div>
+            <Button variant="primary" onClick={saveModel}>
+              {t("common.save")}
+            </Button>
+          </div>
+          <div className="list-row" style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
+            <span className="hint">حالة المفتاح على الخادم</span>
+            <span>
+              {view?.keyState.gemini?.configured ? (
+                <Chip tone="success" dot>
+                  مضبوط في البيئة
+                </Chip>
+              ) : (
+                <Chip tone="neutral" dot>
+                  غير مضبوط — يُستخدم مفتاح المتصفح
+                </Chip>
+              )}
+            </span>
+          </div>
         </div>
       </Card>
 

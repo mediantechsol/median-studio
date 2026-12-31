@@ -9,7 +9,7 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["vite/client"],
+    "types": ["vite/client", "react", "react-dom"],
     "paths": {
       "@median/schema": ["../../packages/schema/src/index.ts"],
       "@median/engine": ["../../packages/engine/src/index.ts"]

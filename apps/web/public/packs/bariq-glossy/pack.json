@@ -1,0 +1,47 @@
+{
+  "formatVersion": 1,
+  "id": "bariq-glossy",
+  "name": "حزمة ستايل «بارِق» — gloss3d",
+  "version": "1.0.0",
+  "createdAt": "2026-12-31T14:02:57.028Z",
+  "style": {
+    "name": "bariq-glossy",
+    "specPath": "styles/bariq-glossy.md",
+    "constantsPath": "styles/bariq-glossy.constants.js"
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "engine": {
+    "stagePath": "engine/page.html",
+    "renderPath": "engine/render.mjs",
+    "audioPath": "engine/build_audio.py"
+  },
+  "mounts": [
+    {
+      "source": "styles",
+      "target": "engine/styles"
+    }
+  ],
+  "fonts": [
+    "fonts/Source Arabic Sans-Black.otf",
+    "fonts/Source Arabic Sans-Bold.otf",
+    "fonts/Source Arabic Sans-ExtraLight (1).otf",
+    "fonts/Source Arabic Sans-ExtraLight.otf",
+    "fonts/Source Arabic Sans-Light.otf",
+    "fonts/Source Arabic Sans-Medium.otf",
+    "fonts/Source Arabic Sans-Regular.otf",
+    "fonts/Source Arabic Sans-Semibold.otf"
+  ],
+  "assets": {
+    "sfx": [],
+    "brand": [],
+    "audio": []
+  },
+  "examples": [
+    "engine/reference/scenes.js"
+  ],
+  "notes": "manifest detected from an existing pack layout"
+}

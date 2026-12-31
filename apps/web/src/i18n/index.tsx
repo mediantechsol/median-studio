@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { ar, type Dict } from "./ar.js";
 import { en } from "./en.js";
@@ -23,7 +24,7 @@ function readStoredLocale(): Locale {
   return stored === "en" ? "en" : "ar";
 }
 
-export function I18nProvider({ children }: { children: ReactNode }): JSX.Element {
+export function I18nProvider({ children }: { children: ReactNode }): ReactElement {
   const [locale, setLocaleState] = useState<Locale>(readStoredLocale);
 
   const setLocale = useCallback((next: Locale) => {

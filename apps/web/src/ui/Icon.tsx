@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 /** Line icons, drawn on a 24px grid at 1.75 stroke. No emoji anywhere in the UI. */
 export type IconName =
   | "projects"
@@ -40,7 +41,7 @@ const PATHS: Record<IconName, string> = {
   spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M17.7 6.3l-2.8 2.8M9.1 14.9l-2.8 2.8",
 };
 
-export function Icon({ name, size = 18 }: { name: IconName; size?: number }): JSX.Element {
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }): ReactElement {
   return (
     <svg
       width={size}

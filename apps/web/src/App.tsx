@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { useEffect } from "react";
 import { useI18n } from "./i18n/index.js";
 import { useRoute } from "./lib/router.js";
@@ -19,7 +20,7 @@ const NAV: NavItem[] = [
   { to: "/settings", labelKey: "nav.settings", icon: "settings" },
 ];
 
-export function App(): JSX.Element {
+export function App(): ReactElement {
   const { path, navigate } = useRoute();
   const { t, locale, setLocale } = useI18n();
 

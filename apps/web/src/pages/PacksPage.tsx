@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 import type { InstalledPack } from "@median/schema";
 import { api } from "../lib/api.js";
@@ -6,7 +7,7 @@ import { useI18n } from "../i18n/index.js";
 import { Button, Card, Chip, EmptyState, Field, Modal, Notice } from "../ui/primitives.js";
 import { Icon } from "../ui/Icon.js";
 
-export function PacksPage(): JSX.Element {
+export function PacksPage(): ReactElement {
   const { t } = useI18n();
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [error, setError] = useState<string | null>(null);
