@@ -2,24 +2,29 @@
 
 النسخة الكاملة تعمل على الجوال: توليد المشاهد بالذكاء الاصطناعي، الرسم، والترميز، بلا GitHub ولا سحابة.
 
-## التثبيت — أمران
+## التثبيت — المسار المفضّل (Termux أصلي، بلا نظام كامل)
 
 ```bash
 pkg install -y curl
-curl -fsSL -o install.sh https://raw.githubusercontent.com/mediantechsol/median-studio/main/termux/install.sh && bash install.sh
+curl -fsSL -o install-native.sh https://raw.githubusercontent.com/mediantechsol/median-studio/main/termux/install-native.sh && bash install-native.sh
 ```
 
-`install.sh` يثبّت Debian داخل Termux (عبر proot)، ويضع فيه Node و Chromium و ffmpeg والخطوط العربية، ثم ينزّل المشروع كحزمة tar **قابلة للاستكمال** (لو انقطع الاتصال يكمل من حيث توقف بدل أن يعيد من الصفر) ويثبّت اعتمادياته.
+يثبّت Node و ffmpeg و Chromium من مستودعات Termux نفسها (x11-repo)، ثم ينزّل المشروع كحزمة قابلة للاستكمال ويثبّت اعتمادياته. لا proot ولا توزيعة.
 
-لو أردت النسخة الكاملة بالمستودع: `git clone --depth 1 https://github.com/mediantechsol/median-studio.git` ثم `bash median-studio/termux/install.sh` — لكن على شبكة بطيئة الحزمة أسرع وأثبت.
+التشغيل:
+```bash
+cd ~/median-studio && npm run start:local
+```
+ثم من متصفح الجوال: `http://localhost:8787`
 
-## التشغيل — أمر واحد
+## بديل: Debian داخل proot
+
+لو تعذّر Chromium الأصلي على جهازك:
 
 ```bash
+curl -fsSL -o install.sh https://raw.githubusercontent.com/mediantechsol/median-studio/main/termux/install.sh && bash install.sh
 proot-distro login debian -- bash -lc 'cd ~/median-studio && npm run start:local'
 ```
-
-ثم افتح من متصفح الجوال: `http://localhost:8787`
 
 ## أول مرة فقط
 
@@ -48,5 +53,5 @@ echo "nameserver 1.1.1.1" >> $PREFIX/etc/resolv.conf
 ## ملاحظات صريحة
 
 - الرندر على الجوال أبطأ من السحابة: ١٠٠ ثانية فيلم قد تأخذ عشر دقائق أو أكثر على جهاز متوسط.
-- لا تُغلق التطبيق أثناء الرندر؛ العملية تعمل داخل Debian وليست خدمة خلفية.
+- لا تُغلق التطبيق أثناء الرندر؛ خذ قفل استيقاظ أولاً: `termux-wake-lock` (السكربت يأخذه تلقائياً).
 - مساحة الفيلم: فيلم دقيقتين 1080×1920 يقارب ٣–٥ ميجابايت.

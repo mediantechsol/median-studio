@@ -194,7 +194,9 @@ const chrome = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const browser = await puppeteer.launch({
   executablePath: chrome,
   headless: "new",
-  args: ["--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--force-color-profile=srgb", "--font-render-hinting=none", "--disable-lcd-text"],
+  // --disable-dev-shm-usage matters on Android, where /dev/shm is tiny and
+  // Chrome dies mid-render without it. Harmless everywhere else.
+  args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--hide-scrollbars", "--force-color-profile=srgb", "--font-render-hinting=none", "--disable-lcd-text"],
 });
 const page = await browser.newPage();
 page.on("console", (message) => console.log("page:", message.text()));

@@ -1,0 +1,75 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# ميديان ستوديو على الجوال — نسخة Termux الأصلية (بلا proot، بلا نظام كامل).
+#
+# هذه هي الطريقة المفضّلة على الجوال: بلا proot وبلا توزيعة كاملة.
+# بديل جاهز لو تعذّر chromium هنا: termux/install.sh (Debian داخل proot).
+#
+# الفرق عن نسخة Debian/proot: لا نثبّت توزيعة كاملة. نثبّت ما يحتاجه المشروع
+# فقط من مستودعات Termux نفسها: Node، ffmpeg، وChromium من x11-repo.
+set -euo pipefail
+
+SRC="${SRC:-https://codeload.github.com/mediantechsol/median-studio/tar.gz/refs/heads/main}"
+
+say() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
+
+# أندرويد يقتل العمليات الطويلة عند نوم الشاشة. قفل الاستيقاظ يمنع قتل الرندر
+# في منتصفه؛ يُحرَّر تلقائياً عند إغلاق Termux.
+termux-wake-lock 2>/dev/null || echo "تنبيه: تعذّر أخذ wake-lock — لا تُغلق الشاشة أثناء الرندر."
+
+say "٠/٣ فحص الشبكة"
+dns_broken=0
+if command -v getent >/dev/null 2>&1; then
+  getent hosts github.com >/dev/null 2>&1 || dns_broken=1
+elif command -v ping >/dev/null 2>&1; then
+  ping -c 1 -W 3 github.com >/dev/null 2>&1 || dns_broken=1
+fi
+if [ "$dns_broken" = "1" ]; then
+  cat >&2 <<'DNS_ERR'
+تعذّر الوصول إلى github.com: الشبكة لا تحلّ الأسماء (DNS).
+  echo "nameserver 8.8.8.8" > $PREFIX/etc/resolv.conf
+  echo "nameserver 1.1.1.1" >> $PREFIX/etc/resolv.conf
+ثم أعد المحاولة.
+DNS_ERR
+  exit 1
+fi
+
+say "١/٣ حزم Termux (اتصال واحد بالتتابع حتى لا تغرق الشبكة)"
+# نفس منطق النسخة الأخرى: اتصال واحد، حد للسرعة، إعادة محاولة.
+printf 'Acquire::Queue-Mode "access";\nAcquire::Retries "5";\nAcquire::http::Pipeline-Depth "0";\nAcquire::http::Dl-Limit "300";\n' > "$PREFIX/etc/apt/apt.conf.d/99serial.conf"
+APT="pkg"
+pkg update -y
+pkg install -y nodejs-lts ffmpeg curl x11-repo
+pkg install -y chromium
+
+say "٢/٣ تنزيل المشروع (يكمل من حيث توقف)"
+got=0
+for attempt in 1 2 3; do
+  if curl -fL -C - --retry 8 --retry-delay 3 --retry-all-errors -o "$HOME/median-studio.tar.gz" "${SRC}"; then
+    if tar -tzf "$HOME/median-studio.tar.gz" >/dev/null 2>&1; then got=1; break; fi
+    rm -f "$HOME/median-studio.tar.gz"
+  fi
+  sleep 5
+done
+[ "$got" = "1" ] || { echo "SOURCE_FETCH_FAILED"; exit 4; }
+rm -rf "$HOME/median-studio.new" && mkdir -p "$HOME/median-studio.new"
+tar xzf "$HOME/median-studio.tar.gz" -C "$HOME/median-studio.new" --strip-components=1
+rm -rf "$HOME/median-studio" && mv "$HOME/median-studio.new" "$HOME/median-studio"
+
+say "٣/٣ الاعتماديات والإعداد"
+cd "$HOME/median-studio"
+npm config set fetch-retries 6
+npm config set fetch-retry-maxtimeout 180000
+npm ci --no-audit --no-fund
+[ -f .env ] || cp termux/env.example .env
+# Chromium هنا ليس في /usr/bin: المشغّل الذي يجهّزه Termux هو المسار الصحيح.
+sed -i "s|^CHROME_PATH=.*|CHROME_PATH=$PREFIX/lib/chromium/chromium-launcher.sh|" .env
+
+cat <<'DONE'
+
+تم. للتشغيل:
+  cd ~/median-studio && npm run start:local
+
+ثم من متصفح الجوال: http://localhost:8787
+ملاحظة: خذ wakelock قبل الرندر الطويل:
+  termux-wake-lock
+DONE
