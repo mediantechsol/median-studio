@@ -491,10 +491,11 @@ function findRepoRoot(start) {
 }
 var here = path5.dirname(fileURLToPath(import.meta.url));
 var REPO_ROOT = findRepoRoot(here);
+var SERVERLESS = process.env.VERCEL === "1";
 var config = {
   port: Number(process.env.PORT ?? 8787),
   packsDir: process.env.PACKS_DIR ?? path5.join(REPO_ROOT, "packs"),
-  dataDir: process.env.DATA_DIR ?? path5.join(REPO_ROOT, "data"),
+  dataDir: process.env.DATA_DIR ?? (SERVERLESS ? "/tmp/median-studio/data" : path5.join(REPO_ROOT, "data")),
   webDist: path5.join(REPO_ROOT, "apps/web/dist"),
   proofDefaultSeconds: 15,
   maxUploadBytes: 4 * 1024 * 1024

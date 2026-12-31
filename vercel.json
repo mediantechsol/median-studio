@@ -18,8 +18,5 @@
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
-  ],
-  "env": {
-    "DATA_DIR": "/tmp/median-studio/data"
-  }
+  ]
 }

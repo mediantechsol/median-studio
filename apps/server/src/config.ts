@@ -29,11 +29,14 @@ function findRepoRoot(start: string): string {
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = findRepoRoot(here);
 
+/** Vercel's filesystem is read-only except /tmp, and it marks itself with VERCEL=1. */
+const SERVERLESS = process.env.VERCEL === "1";
+
 /** Everything the studio reads or writes is resolved from here. */
 export const config = {
   port: Number(process.env.PORT ?? 8787),
   packsDir: process.env.PACKS_DIR ?? path.join(REPO_ROOT, "packs"),
-  dataDir: process.env.DATA_DIR ?? path.join(REPO_ROOT, "data"),
+  dataDir: process.env.DATA_DIR ?? (SERVERLESS ? "/tmp/median-studio/data" : path.join(REPO_ROOT, "data")),
   webDist: path.join(REPO_ROOT, "apps/web/dist"),
   proofDefaultSeconds: 15,
   maxUploadBytes: 4 * 1024 * 1024,
