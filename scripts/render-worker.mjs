@@ -1,0 +1,106 @@
+/**
+ * Renders one film on a GitHub runner: the pack's real stage, frame by frame.
+ *
+ * The payload (from repository_dispatch) carries the AI-written scene code, the
+ * pack id, the audio URL and the canvas. The stage is served over HTTP because
+ * the pack's page loads its own scripts and fonts by relative path.
+ */
+import { createServer } from "node:http";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import puppeteer from "puppeteer-core";
+
+const payload = JSON.parse(process.env.PAYLOAD ?? "{}");
+const {
+  renderId,
+  packId,
+  scenesCode,
+  audioUrl,
+  width = 1080,
+  height = 1920,
+  fps = 30,
+  from = 0,
+  to = -1,
+} = payload;
+
+if (!renderId || !packId || !scenesCode) {
+  console.error("payload missing renderId/packId/scenesCode");
+  process.exit(2);
+}
+
+const repo = process.cwd();
+const packDir = path.join(repo, "packs", packId);
+const outDir = path.join(repo, "out");
+const framesDir = path.join(outDir, "frames");
+await fs.rm(framesDir, { recursive: true, force: true });
+await fs.mkdir(framesDir, { recursive: true });
+
+// The stage loads `reference/scenes.js`; that file is the AI's output.
+await fs.mkdir(path.join(packDir, "engine", "reference"), { recursive: true });
+await fs.writeFile(path.join(packDir, "engine", "reference", "scenes.js"), scenesCode);
+await fs.rm(path.join(packDir, "engine", "reference", "scenes2.js"), { force: true });
+
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".otf": "font/otf", ".ttf": "font/ttf", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json" };
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const target = path.join(repo, decodeURIComponent(url.pathname));
+  const bytes = await fs.readFile(target).catch(() => null);
+  if (!bytes) {
+    res.writeHead(404).end("not found");
+    return;
+  }
+  res.writeHead(200, { "content-type": MIME[path.extname(target)] ?? "application/octet-stream" });
+  res.end(bytes);
+});
+await new Promise((resolve) => server.listen(8791, "127.0.0.1", resolve));
+
+const chrome = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
+const browser = await puppeteer.launch({
+  executablePath: chrome,
+  headless: "new",
+  args: ["--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--force-color-profile=srgb", "--font-render-hinting=none", "--disable-lcd-text"],
+});
+const page = await browser.newPage();
+page.on("console", (message) => console.log("page:", message.text()));
+page.on("pageerror", (error) => console.error("page error:", error.message));
+await page.setViewport({ width, height, deviceScaleFactor: 1 });
+await page.goto(`http://127.0.0.1:8791/packs/${packId}/engine/page.html`, { waitUntil: "networkidle0", timeout: 120000 });
+await page.evaluate(() => document.fonts.ready);
+await page.waitForFunction("window.__ready === true", { timeout: 120000 });
+const duration = await page.evaluate(() => window.__duration);
+const total = Math.round(fps * duration);
+const last = to < 0 ? total : Math.min(to, total);
+
+for (let i = from; i < last; i += 1) {
+  await page.evaluate((t) => window.__seek(t), i / fps);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.screenshot({ path: path.join(framesDir, `f_${String(i).padStart(5, "0")}.png`), clip: { x: 0, y: 0, width, height } });
+  if (i % 120 === 0) console.log("frame", i, "of", last);
+}
+await browser.close();
+server.close();
+
+// Audio: the film's voice-over, fetched from the studio.
+const voPath = path.join(outDir, "vo.bin");
+if (audioUrl) {
+  const response = await fetch(audioUrl);
+  if (!response.ok) throw new Error(`audio fetch failed: ${response.status}`);
+  await fs.writeFile(voPath, Buffer.from(await response.arrayBuffer()));
+}
+
+const run = (args) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(args[0], args.slice(1), { stdio: "inherit" });
+    child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${args[0]} exited ${code}`))));
+  });
+
+const out = path.join(outDir, `${renderId}.mp4`);
+const videoArgs = ["-y", "-framerate", String(fps), "-i", path.join(framesDir, "f_%05d.png")];
+if (audioUrl) videoArgs.push("-i", voPath);
+videoArgs.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium");
+if (audioUrl) videoArgs.push("-c:a", "aac", "-b:a", "192k", "-shortest");
+videoArgs.push(out);
+await run(["ffmpeg", ...videoArgs]);
+console.log("rendered", out);
