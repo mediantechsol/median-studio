@@ -33,6 +33,28 @@ DNS_ERR
   exit 1
 fi
 
+# مرآة الحزم: termux.net صار معطلاً على شبكات كثيرة (يعلّق عند Connecting).
+# نستخدم مرآة Cloudflare الرسمية، ولو لم تستجب ننتقل إلى grimler.se.
+fix_mirror() {
+  local sl="$PREFIX/etc/apt/sources.list"
+  if [ ! -f "$sl" ]; then
+    echo "deb https://packages-cf.termux.dev/apt/termux-main stable main" > "$sl"
+    echo "المرآة: كُتبت packages-cf.termux.dev"
+    return 0
+  fi
+  if grep -q "termux\.net" "$sl"; then
+    sed -i 's|https\?://termux\.net[^ ]*|https://packages-cf.termux.dev/apt/termux-main|g' "$sl"
+    echo "المرآة: استُبدلت termux.net بـ packages-cf.termux.dev"
+  fi
+  command -v curl >/dev/null 2>&1 || { echo "المرآة: curl غير مثبت — نكمل بالإعداد الحالي"; return 0; }
+  if ! curl -fsS -m 12 -o /dev/null https://packages-cf.termux.dev/apt/termux-main/dists/stable/InRelease; then
+    sed -i 's|https\?://packages-cf\.termux\.dev/apt/termux-main|https://grimler.se/termux/termux-main|g' "$sl"
+    echo "المرآة: packages-cf لا تستجيب — انتقلنا إلى grimler.se"
+  fi
+  grep -vE '^\s*(#|$)' "$sl" | head -5
+}
+fix_mirror
+
 say "١/٣ حزم Termux (اتصال واحد بالتتابع حتى لا تغرق الشبكة)"
 # نفس منطق النسخة الأخرى: اتصال واحد، حد للسرعة، إعادة محاولة.
 printf 'Acquire::Queue-Mode "access";\nAcquire::Retries "5";\nAcquire::http::Pipeline-Depth "0";\nAcquire::http::Dl-Limit "300";\n' > "$PREFIX/etc/apt/apt.conf.d/99serial.conf"
