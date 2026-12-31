@@ -8,6 +8,8 @@
 import { createServer } from "node:http";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import puppeteer from "puppeteer-core";
 
@@ -240,6 +242,18 @@ for (let i = from; i < last; i += 1) {
 await browser.close();
 server.close();
 
+// Three frames from across the film. If nothing differs, the scenes are not
+// driving the timeline: that is an empty film, and an empty film never ships.
+const probe = [0, Math.floor(last / 2), Math.max(0, last - 1)]
+  .map((i) => path.join(framesDir, `f_${String(i).padStart(5, "0")}.png`))
+  .filter((file) => existsSync(file));
+if (probe.length >= 2) {
+  const digests = new Set(probe.map((file) => createHash("sha1").update(readFileSync(file)).digest("hex")));
+  if (digests.size === 1) {
+    throw new Error("الفيلم ساكن: الإطارات الأولى والوسطى والأخيرة متطابقة — المشاهد لا تحرّك الخط الزمني");
+  }
+}
+
 // Audio: the film's voice-over, fetched from the studio.
 const voPath = path.join(outDir, "vo.bin");
 if (audioUrl) {
@@ -272,7 +286,10 @@ const out = path.join(outDir, `${renderId}.mp4`);
 const videoArgs = ["-y", "-framerate", String(fps), "-i", path.join(framesDir, "f_%05d.png")];
 if (audioUrl) videoArgs.push("-i", voPath);
 videoArgs.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium");
-if (audioUrl) videoArgs.push("-c:a", "aac", "-b:a", "192k", "-shortest");
+// The film is as long as the sheet says. -shortest would cut it to the
+// voice-over, which is shorter than the film whenever the sheet has silence.
+if (audioUrl) videoArgs.push("-c:a", "aac", "-b:a", "192k");
+videoArgs.push("-t", String(duration));
 videoArgs.push(out);
 await ensureFfmpeg();
 await run(["ffmpeg", ...videoArgs]);

@@ -83,6 +83,11 @@ export function validateSceneCode(code: string): { ok: boolean; issues: string[]
   }
   if (code.length > 400_000) issues.push("الكود أكبر من الحد");
   if (/^\s*js\s*$/m.test(code)) issues.push("سطر js متبقٍ من كتلة الكود");
+  // A scene that animates on the global gsap timeline renders one frozen frame
+  // when the film is seeked, because seeking moves `tl`, not the global clock.
+  const globalTween = /\bgsap\.(to|from|fromTo|set|timeline)\s*\(/.exec(code);
+  if (globalTween) issues.push(`يحرّك بـgsap.${globalTween[1]} العالمي بدل إضافة الحركة إلى tl — الفيلم سيخرج ساكناً`);
+  if (!/\btl\./.test(code)) issues.push("لا يضيف أي حركة إلى الخط الزمني tl");
   if (issues.length === 0) {
     try {
       // Compiles the source without running it: a syntax error is caught here.
