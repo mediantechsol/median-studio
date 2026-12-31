@@ -296,7 +296,7 @@ export interface ReferenceMeasurement {
   flatRatio: number;
   specularRatio: number;
   objectVerdict: "flat" | "gradient-gloss" | "real3d";
-  segments: Array<{ startSec: number; endSec: number }>;
+  segments: Array<{ startSec: number; endSec: number; background?: string }>;
 }
 
 export interface ReferenceFrame {

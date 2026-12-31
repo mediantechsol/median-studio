@@ -29,6 +29,18 @@ function hex(value: unknown, fallback: string): string {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : fallback;
 }
 
+/** The lightest measured colour that is not the paper itself — the ink a film would read on it. */
+function pickInk(palette: string[], paper: string): string {
+  const luminance = (color: string): number => {
+    const channels = [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16) / 255);
+    return channels.reduce((total, value) => total + value, 0) / 3;
+  };
+  const paperLuma = luminance(paper);
+  const candidates = palette.filter((color) => color !== paper);
+  const best = candidates.sort((a, b) => Math.abs(luminance(b) - paperLuma) - Math.abs(luminance(a) - paperLuma))[0];
+  return best ?? (paperLuma > 0.5 ? "#0b0f14" : "#ffffff");
+}
+
 function num(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
@@ -41,13 +53,15 @@ function styleFile(name: string, m: ReferenceMeasurement, read: Awaited<ReturnTy
       const next = segments[index + 1];
       const delivery = next ? (next.startSec - segment.endSec > 0.02 ? "ذوبان" : "قطع حاد") : "ثبات ختامي";
       const duration = Math.max(0, segment.endSec - segment.startSec);
-      return `| ${index + 1} | ${segment.startSec.toFixed(2)}–${segment.endSec.toFixed(2)} | ${duration.toFixed(2)} | ${m.background} | ${delivery} |`;
+      const paper = segment.background ?? m.background;
+      return `| ${index + 1} | ${segment.startSec.toFixed(2)}–${segment.endSec.toFixed(2)} | ${duration.toFixed(2)} | ${paper} | ${delivery} |`;
     })
     .join("\n");
 
   return `# ستايل ${name}
 
 > مقاس بالكود من فيلم مرجعي، ثم قرأه النموذج فيما لا يُقاس. كل رقم هنا مقاس؛ كل وصف هنا مقروء من إطارات.
+> قيس بالكود: القطعات وأنواعها، الحركة والسكون، اللوحة والخلفية، سطح الأجسام. قرأه النموذج: النصوص، عائلات الفيزياء، طابع الصوت. الصوت لم يُحلَّل بالكود في هذه النسخة.
 
 ## ١. الخريطة الزمنية
 | # | الزمن (ث) | المدة (ث) | الخلفية | التسليم للتالي |
@@ -85,10 +99,6 @@ ${read.audio}
 - ${read.delivery}
 - ${read.transitions}
 
-## ٨. ما قيس وما قُرئ
-- **مقاس بالكود**: عدد القطعات وأنواعها، نسبة الحركة (${(m.movingPixelRatio * 100).toFixed(1)}% من البكسلات، طاقة ${m.motionEnergy.toFixed(2)}/٢٥٥، سكون ${(m.staticRatio * 100).toFixed(0)}%)، اللوحة والخلفية، سطح الأجسام (${VERDICT_AR[m.objectVerdict] ?? m.objectVerdict}، بريق ${(m.specularRatio * 100).toFixed(1)}%).
-- **مقروء من إطارات**: النصوص، عائلات الفيزياء، طابع الصوت، طبيعة الخلفية الحيّة.
-- **غير محلَّل**: الصوت لم يُحلَّل بالكود في هذه النسخة، فوصفه قراءة لا قياس. مواضع النصوص وأحجامها بالبكسل تحتاج مسرحاً؛ هذا الملف يعطي الستايل لا الورقة.
 `;
 }
 
@@ -131,8 +141,9 @@ export function registerStyleRoutes(router: Router): void {
       objectVerdict: raw.objectVerdict === "flat" || raw.objectVerdict === "real3d" ? raw.objectVerdict : "gradient-gloss",
       segments: Array.isArray(raw.segments)
         ? raw.segments
-            .filter((s): s is { startSec: number; endSec: number } => Boolean(s) && typeof s.startSec === "number" && typeof s.endSec === "number")
+            .filter((s): s is { startSec: number; endSec: number; background?: string } => Boolean(s) && typeof s.startSec === "number" && typeof s.endSec === "number")
             .slice(0, 40)
+            .map((s) => ({ startSec: s.startSec, endSec: s.endSec, background: hex(s.background, hex(raw.background, "#0b0f14")) }))
         : [],
     };
     if (measurement.durationSec <= 0) throw new HttpError(400, "قياسات المرجع ناقصة (المدة صفر)");
@@ -176,7 +187,7 @@ window.STYLE = {
   palette: {
     accent: ${JSON.stringify(measurement.strong)},
     paper: ${JSON.stringify(measurement.background)},
-    ink: ${JSON.stringify(measurement.palette[0] ?? "#ffffff")},
+    ink: ${JSON.stringify(pickInk(measurement.palette, measurement.background))},
   },
   heroPx: ${heroPx},
   entrySecMin: ${entrySec},

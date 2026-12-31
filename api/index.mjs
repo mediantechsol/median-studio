@@ -8434,13 +8434,18 @@ window.__seek=function(){};window.__duration=1;window.__ready=true;})();`);
 import path13 from "node:path";
 import { promises as fs11 } from "node:fs";
 import { randomUUID as randomUUID4 } from "node:crypto";
-var VERDICT_AR = {
-  flat: "\u0645\u0633\u0637\u0651\u062D",
-  "gradient-gloss": "\u0645\u062A\u062F\u0631\u0651\u062C-\u0644\u0627\u0645\u0639",
-  real3d: "\u062B\u0644\u0627\u062B\u064A \u0627\u0644\u0623\u0628\u0639\u0627\u062F \u062D\u0642\u064A\u0642\u064A"
-};
 function hex(value, fallback) {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : fallback;
+}
+function pickInk(palette, paper) {
+  const luminance = (color) => {
+    const channels = [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16) / 255);
+    return channels.reduce((total, value) => total + value, 0) / 3;
+  };
+  const paperLuma = luminance(paper);
+  const candidates = palette.filter((color) => color !== paper);
+  const best = candidates.sort((a2, b3) => Math.abs(luminance(b3) - paperLuma) - Math.abs(luminance(a2) - paperLuma))[0];
+  return best ?? (paperLuma > 0.5 ? "#0b0f14" : "#ffffff");
 }
 function num(value, fallback = 0) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -8451,11 +8456,13 @@ function styleFile(name, m, read) {
     const next = segments[index + 1];
     const delivery = next ? next.startSec - segment.endSec > 0.02 ? "\u0630\u0648\u0628\u0627\u0646" : "\u0642\u0637\u0639 \u062D\u0627\u062F" : "\u062B\u0628\u0627\u062A \u062E\u062A\u0627\u0645\u064A";
     const duration = Math.max(0, segment.endSec - segment.startSec);
-    return `| ${index + 1} | ${segment.startSec.toFixed(2)}\u2013${segment.endSec.toFixed(2)} | ${duration.toFixed(2)} | ${m.background} | ${delivery} |`;
+    const paper = segment.background ?? m.background;
+    return `| ${index + 1} | ${segment.startSec.toFixed(2)}\u2013${segment.endSec.toFixed(2)} | ${duration.toFixed(2)} | ${paper} | ${delivery} |`;
   }).join("\n");
   return `# \u0633\u062A\u0627\u064A\u0644 ${name}
 
 > \u0645\u0642\u0627\u0633 \u0628\u0627\u0644\u0643\u0648\u062F \u0645\u0646 \u0641\u064A\u0644\u0645 \u0645\u0631\u062C\u0639\u064A\u060C \u062B\u0645 \u0642\u0631\u0623\u0647 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0641\u064A\u0645\u0627 \u0644\u0627 \u064A\u064F\u0642\u0627\u0633. \u0643\u0644 \u0631\u0642\u0645 \u0647\u0646\u0627 \u0645\u0642\u0627\u0633\u061B \u0643\u0644 \u0648\u0635\u0641 \u0647\u0646\u0627 \u0645\u0642\u0631\u0648\u0621 \u0645\u0646 \u0625\u0637\u0627\u0631\u0627\u062A.
+> \u0642\u064A\u0633 \u0628\u0627\u0644\u0643\u0648\u062F: \u0627\u0644\u0642\u0637\u0639\u0627\u062A \u0648\u0623\u0646\u0648\u0627\u0639\u0647\u0627\u060C \u0627\u0644\u062D\u0631\u0643\u0629 \u0648\u0627\u0644\u0633\u0643\u0648\u0646\u060C \u0627\u0644\u0644\u0648\u062D\u0629 \u0648\u0627\u0644\u062E\u0644\u0641\u064A\u0629\u060C \u0633\u0637\u062D \u0627\u0644\u0623\u062C\u0633\u0627\u0645. \u0642\u0631\u0623\u0647 \u0627\u0644\u0646\u0645\u0648\u0630\u062C: \u0627\u0644\u0646\u0635\u0648\u0635\u060C \u0639\u0627\u0626\u0644\u0627\u062A \u0627\u0644\u0641\u064A\u0632\u064A\u0627\u0621\u060C \u0637\u0627\u0628\u0639 \u0627\u0644\u0635\u0648\u062A. \u0627\u0644\u0635\u0648\u062A \u0644\u0645 \u064A\u064F\u062D\u0644\u064E\u0651\u0644 \u0628\u0627\u0644\u0643\u0648\u062F \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629.
 
 ## \u0661. \u0627\u0644\u062E\u0631\u064A\u0637\u0629 \u0627\u0644\u0632\u0645\u0646\u064A\u0629
 | # | \u0627\u0644\u0632\u0645\u0646 (\u062B) | \u0627\u0644\u0645\u062F\u0629 (\u062B) | \u0627\u0644\u062E\u0644\u0641\u064A\u0629 | \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0644\u0644\u062A\u0627\u0644\u064A |
@@ -8489,10 +8496,6 @@ ${read.audio}
 - ${read.delivery}
 - ${read.transitions}
 
-## \u0668. \u0645\u0627 \u0642\u064A\u0633 \u0648\u0645\u0627 \u0642\u064F\u0631\u0626
-- **\u0645\u0642\u0627\u0633 \u0628\u0627\u0644\u0643\u0648\u062F**: \u0639\u062F\u062F \u0627\u0644\u0642\u0637\u0639\u0627\u062A \u0648\u0623\u0646\u0648\u0627\u0639\u0647\u0627\u060C \u0646\u0633\u0628\u0629 \u0627\u0644\u062D\u0631\u0643\u0629 (${(m.movingPixelRatio * 100).toFixed(1)}% \u0645\u0646 \u0627\u0644\u0628\u0643\u0633\u0644\u0627\u062A\u060C \u0637\u0627\u0642\u0629 ${m.motionEnergy.toFixed(2)}/\u0662\u0665\u0665\u060C \u0633\u0643\u0648\u0646 ${(m.staticRatio * 100).toFixed(0)}%)\u060C \u0627\u0644\u0644\u0648\u062D\u0629 \u0648\u0627\u0644\u062E\u0644\u0641\u064A\u0629\u060C \u0633\u0637\u062D \u0627\u0644\u0623\u062C\u0633\u0627\u0645 (${VERDICT_AR[m.objectVerdict] ?? m.objectVerdict}\u060C \u0628\u0631\u064A\u0642 ${(m.specularRatio * 100).toFixed(1)}%).
-- **\u0645\u0642\u0631\u0648\u0621 \u0645\u0646 \u0625\u0637\u0627\u0631\u0627\u062A**: \u0627\u0644\u0646\u0635\u0648\u0635\u060C \u0639\u0627\u0626\u0644\u0627\u062A \u0627\u0644\u0641\u064A\u0632\u064A\u0627\u0621\u060C \u0637\u0627\u0628\u0639 \u0627\u0644\u0635\u0648\u062A\u060C \u0637\u0628\u064A\u0639\u0629 \u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0627\u0644\u062D\u064A\u0651\u0629.
-- **\u063A\u064A\u0631 \u0645\u062D\u0644\u064E\u0651\u0644**: \u0627\u0644\u0635\u0648\u062A \u0644\u0645 \u064A\u064F\u062D\u0644\u064E\u0651\u0644 \u0628\u0627\u0644\u0643\u0648\u062F \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629\u060C \u0641\u0648\u0635\u0641\u0647 \u0642\u0631\u0627\u0621\u0629 \u0644\u0627 \u0642\u064A\u0627\u0633. \u0645\u0648\u0627\u0636\u0639 \u0627\u0644\u0646\u0635\u0648\u0635 \u0648\u0623\u062D\u062C\u0627\u0645\u0647\u0627 \u0628\u0627\u0644\u0628\u0643\u0633\u0644 \u062A\u062D\u062A\u0627\u062C \u0645\u0633\u0631\u062D\u0627\u064B\u061B \u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641 \u064A\u0639\u0637\u064A \u0627\u0644\u0633\u062A\u0627\u064A\u0644 \u0644\u0627 \u0627\u0644\u0648\u0631\u0642\u0629.
 `;
 }
 function registerStyleRoutes(router2) {
@@ -8519,7 +8522,7 @@ function registerStyleRoutes(router2) {
       flatRatio: num(raw.flatRatio, 0),
       specularRatio: num(raw.specularRatio, 0),
       objectVerdict: raw.objectVerdict === "flat" || raw.objectVerdict === "real3d" ? raw.objectVerdict : "gradient-gloss",
-      segments: Array.isArray(raw.segments) ? raw.segments.filter((s) => Boolean(s) && typeof s.startSec === "number" && typeof s.endSec === "number").slice(0, 40) : []
+      segments: Array.isArray(raw.segments) ? raw.segments.filter((s) => Boolean(s) && typeof s.startSec === "number" && typeof s.endSec === "number").slice(0, 40).map((s) => ({ startSec: s.startSec, endSec: s.endSec, background: hex(s.background, hex(raw.background, "#0b0f14")) })) : []
     };
     if (measurement.durationSec <= 0) throw new HttpError(400, "\u0642\u064A\u0627\u0633\u0627\u062A \u0627\u0644\u0645\u0631\u062C\u0639 \u0646\u0627\u0642\u0635\u0629 (\u0627\u0644\u0645\u062F\u0629 \u0635\u0641\u0631)");
     const frames = (body.frames ?? []).filter((frame) => frame && typeof frame.data === "string").slice(0, 9);
@@ -8555,7 +8558,7 @@ window.STYLE = {
   palette: {
     accent: ${JSON.stringify(measurement.strong)},
     paper: ${JSON.stringify(measurement.background)},
-    ink: ${JSON.stringify(measurement.palette[0] ?? "#ffffff")},
+    ink: ${JSON.stringify(pickInk(measurement.palette, measurement.background))},
   },
   heroPx: ${heroPx},
   entrySecMin: ${entrySec},

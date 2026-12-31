@@ -27,7 +27,7 @@ export interface ReferenceMeasurement {
   flatRatio: number;
   specularRatio: number;
   objectVerdict: "flat" | "gradient-gloss" | "real3d";
-  segments: Array<{ startSec: number; endSec: number }>;
+  segments: Array<{ startSec: number; endSec: number; background?: string }>;
 }
 
 export interface ReferenceFrames {
@@ -161,7 +161,6 @@ export async function measureReference(file: File, onProgress?: (ratio: number) 
 
     if (onProgress && index % 12 === 0) onProgress(index / times.length);
   }
-  URL.revokeObjectURL(url);
 
   // Cuts: a jump between two consecutive samples. A jump that keeps rising over
   // the next samples is a dissolve or a fade, not a cut.
@@ -183,6 +182,25 @@ export async function measureReference(file: File, onProgress?: (ratio: number) 
     cursor = cut.atSec;
   }
   segments.push({ startSec: cursor, endSec: durationSec });
+
+  // Each shot's own paper: the dominant colour of a frame taken inside it.
+  for (const segment of segments) {
+    const atSec = segment.startSec + (segment.endSec - segment.startSec) / 2;
+    await seek(video, atSec).catch(() => undefined);
+    ctx.drawImage(video, 0, 0, width, height);
+    const data = ctx.getImageData(0, 0, width, height).data;
+    const counts = new Map<string, number>();
+    for (let p = 0; p < data.length; p += 4) {
+      const key = `${at(data, p) >> 4},${at(data, p + 1) >> 4},${at(data, p + 2) >> 4}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (top) {
+      const channels = top[0].split(",").map((v) => (Number(v) << 4) + 8);
+      segment.background = toHex(at(channels, 0), at(channels, 1), at(channels, 2));
+    }
+  }
+  URL.revokeObjectURL(url);
 
   const cutFrames = new Set(cuts.map((cut) => Math.round(cut.atSec * SAMPLE_FPS) - 1));
   const steady = diffs.filter((_, index) => !cutFrames.has(index) && !cutFrames.has(index + 1));
