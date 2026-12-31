@@ -2034,7 +2034,7 @@ async function dbListDocs(table) {
 }
 async function dbPutSource(projectId, row) {
   await upsert(
-    "ms_sources",
+    "sources",
     {
       project_id: projectId,
       kind: row.kind,
@@ -2061,20 +2061,20 @@ async function dbGetSource(projectId, kind) {
   };
 }
 async function dbDeleteSources(projectId) {
-  await remove("ms_sources", `project_id=${eq(projectId)}`);
+  await remove("sources", `project_id=${eq(projectId)}`);
 }
 async function dbGetSetting(key) {
   const rows = await call(`ms_settings?key=${eq(key)}&limit=1`);
   return rows?.[0] ? rows[0].data ?? null : null;
 }
 async function dbPutSetting(key, data) {
-  await upsert("ms_settings", { key, data, updated_at: (/* @__PURE__ */ new Date()).toISOString() }, "key");
+  await upsert("settings", { key, data, updated_at: (/* @__PURE__ */ new Date()).toISOString() }, "key");
 }
 
 // apps/server/src/store.ts
-var T_PROJECTS = "ms_projects";
-var T_SHEETS = "ms_sheets";
-var T_TRANSCRIPTS = "ms_transcripts";
+var T_PROJECTS = "projects";
+var T_SHEETS = "sheets";
+var T_TRANSCRIPTS = "transcripts";
 var T_SETTINGS = "studio";
 async function saveMeta(meta) {
   if (dbEnabled()) {

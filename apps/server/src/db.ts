@@ -98,7 +98,7 @@ export interface SourceRow {
 
 export async function dbPutSource(projectId: string, row: SourceRow): Promise<void> {
   await upsert(
-    "ms_sources",
+    "sources",
     {
       project_id: projectId,
       kind: row.kind,
@@ -127,7 +127,7 @@ export async function dbGetSource(projectId: string, kind: string): Promise<Sour
 }
 
 export async function dbDeleteSources(projectId: string): Promise<void> {
-  await remove("ms_sources", `project_id=${eq(projectId)}`);
+  await remove("sources", `project_id=${eq(projectId)}`);
 }
 
 // ---- settings ------------------------------------------------------------
@@ -138,5 +138,5 @@ export async function dbGetSetting<T>(key: string): Promise<T | null> {
 }
 
 export async function dbPutSetting(key: string, data: unknown): Promise<void> {
-  await upsert("ms_settings", { key, data, updated_at: new Date().toISOString() }, "key");
+  await upsert("settings", { key, data, updated_at: new Date().toISOString() }, "key");
 }

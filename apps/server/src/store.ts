@@ -31,9 +31,9 @@ import {
  * because its filesystem is per-instance scratch space; the same interface
  * falls back to files for local development.
  */
-const T_PROJECTS = "ms_projects";
-const T_SHEETS = "ms_sheets";
-const T_TRANSCRIPTS = "ms_transcripts";
+const T_PROJECTS = "projects";
+const T_SHEETS = "sheets";
+const T_TRANSCRIPTS = "transcripts";
 const T_SETTINGS = "studio";
 
 async function saveMeta(meta: ProjectMeta): Promise<void> {
