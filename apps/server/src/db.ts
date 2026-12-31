@@ -1,87 +1,126 @@
 /**
- * Supabase-backed document store.
+ * Postgres document store (Neon).
  *
  * The studio's data is a handful of JSON documents per project (metadata, the
- * director sheet, the transcript) plus the uploaded source bytes. On a hosted
- * deployment the filesystem is per-instance scratch space, so those documents
- * live in Postgres instead; without credentials the same interface falls back
- * to the local files in store.ts.
+ * director sheet, the transcript), the uploaded source bytes, and the studio
+ * settings. On a hosted deployment the filesystem is per-instance scratch
+ * space, so those documents live in Postgres instead; without DATABASE_URL the
+ * same interface falls back to the local files in store.ts.
  *
- * PostgREST is used directly over fetch: no driver, no connection pool to keep
- * warm in a serverless function.
+ * The Neon serverless driver talks HTTP, so a serverless function needs no
+ * connection pool and no socket to keep warm.
  */
+import { neon } from "@neondatabase/serverless";
 
-export interface DbConfig {
-  url: string;
-  key: string;
-}
+const connectionString = (): string => process.env.DATABASE_URL?.trim() ?? "";
 
-export function dbConfig(): DbConfig | null {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
-  const key = process.env.SUPABASE_SERVICE_KEY?.trim();
-  return url && key ? { url, key } : null;
-}
-
-export const dbEnabled = (): boolean => dbConfig() !== null;
+export const dbEnabled = (): boolean => connectionString().length > 0;
 
 type Row = Record<string, unknown>;
 
-async function call<T>(path: string, init: RequestInit & { prefer?: string } = {}): Promise<T> {
-  const cfg = dbConfig();
-  if (!cfg) throw new Error("database is not configured");
-  const headers: Record<string, string> = {
-    apikey: cfg.key,
-    authorization: `Bearer ${cfg.key}`,
-    "content-type": "application/json",
-    ...(init.prefer ? { prefer: init.prefer } : {}),
-  };
-  const response = await fetch(`${cfg.url}/rest/v1/${path}`, { ...init, headers });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`supabase ${response.status}: ${text.slice(0, 300)}`);
-  return (text ? JSON.parse(text) : null) as T;
+const DOC_TABLES = ["projects", "sheets", "transcripts"] as const;
+type DocTable = (typeof DOC_TABLES)[number];
+
+function table(name: string): DocTable {
+  const found = DOC_TABLES.find((candidate) => candidate === name);
+  if (!found) throw new Error(`unknown document table: ${name}`);
+  return found;
 }
 
-async function selectOne<T>(table: string, filter: string): Promise<T | null> {
-  const rows = await call<Row[]>(`${table}?${filter}&limit=1`);
-  const row = rows?.[0];
-  return row ? ((row.data as T) ?? null) : null;
+function client(): ReturnType<typeof neon> {
+  const url = connectionString();
+  if (!url) throw new Error("DATABASE_URL is not set");
+  return neon(url);
 }
 
-async function upsert(table: string, row: Row, onConflict: string): Promise<void> {
-  await call(`${table}?on_conflict=${onConflict}`, {
-    method: "POST",
-    prefer: "resolution=merge-duplicates,return=minimal",
-    body: JSON.stringify(row),
-  });
-}
+let schemaReady: Promise<void> | null = null;
 
-async function remove(table: string, filter: string): Promise<void> {
-  await call(`${table}?${filter}`, { method: "DELETE", prefer: "return=minimal" });
+/**
+ * Creates the tables on first use. Idempotent, so a cold instance pays one
+ * round trip and every later call reuses the promise.
+ */
+export function ensureDbSchema(): Promise<void> {
+  if (!dbEnabled()) return Promise.resolve();
+  if (!schemaReady) {
+    const sql = client();
+    schemaReady = (async () => {
+      await sql.query(
+        `create table if not exists projects (
+           project_id text primary key,
+           data jsonb not null,
+           updated_at timestamptz not null default now()
+         )`,
+      );
+      await sql.query(
+        `create table if not exists sheets (
+           project_id text primary key,
+           data jsonb not null,
+           updated_at timestamptz not null default now()
+         )`,
+      );
+      await sql.query(
+        `create table if not exists transcripts (
+           project_id text primary key,
+           data jsonb not null,
+           updated_at timestamptz not null default now()
+         )`,
+      );
+      await sql.query(
+        `create table if not exists settings (
+           key text primary key,
+           data jsonb not null,
+           updated_at timestamptz not null default now()
+         )`,
+      );
+      await sql.query(
+        `create table if not exists sources (
+           project_id text not null,
+           kind text not null,
+           filename text not null,
+           mime text not null,
+           data text not null,
+           bytes bigint not null,
+           added_at timestamptz not null default now(),
+           primary key (project_id, kind)
+         )`,
+      );
+    })().catch((error: unknown) => {
+      schemaReady = null;
+      throw error;
+    });
+  }
+  return schemaReady;
 }
-
-const eq = (value: string): string => `eq.${encodeURIComponent(value)}`;
 
 // ---- documents -----------------------------------------------------------
 
-export async function dbGetDoc<T>(table: string, projectId: string): Promise<T | null> {
-  return selectOne<T>(table, `project_id=${eq(projectId)}`);
+export async function dbGetDoc<T>(name: string, projectId: string): Promise<T | null> {
+  await ensureDbSchema();
+  const rows = (await client().query(`select data from ${table(name)} where project_id = $1 limit 1`, [
+    projectId,
+  ])) as Row[];
+  const row = rows[0];
+  return row ? ((row.data as T) ?? null) : null;
 }
 
-export async function dbPutDoc(table: string, projectId: string, data: unknown): Promise<void> {
-  await upsert(
-    table,
-    { project_id: projectId, data, updated_at: new Date().toISOString() },
-    "project_id",
+export async function dbPutDoc(name: string, projectId: string, data: unknown): Promise<void> {
+  await ensureDbSchema();
+  await client().query(
+    `insert into ${table(name)} (project_id, data, updated_at) values ($1, $2::jsonb, now())
+     on conflict (project_id) do update set data = excluded.data, updated_at = now()`,
+    [projectId, JSON.stringify(data)],
   );
 }
 
-export async function dbDeleteDoc(table: string, projectId: string): Promise<void> {
-  await remove(table, `project_id=${eq(projectId)}`);
+export async function dbDeleteDoc(name: string, projectId: string): Promise<void> {
+  await ensureDbSchema();
+  await client().query(`delete from ${table(name)} where project_id = $1`, [projectId]);
 }
 
-export async function dbListDocs<T>(table: string): Promise<Array<{ project_id: string; data: T }>> {
-  const rows = await call<Row[]>(`${table}?select=project_id,data`);
-  return (rows ?? []).map((row) => ({ project_id: String(row.project_id), data: row.data as T }));
+export async function dbListDocs<T>(name: string): Promise<Array<{ project_id: string; data: T }>> {
+  await ensureDbSchema();
+  const rows = (await client().query(`select project_id, data from ${table(name)}`)) as Row[];
+  return rows.map((row) => ({ project_id: String(row.project_id), data: row.data as T }));
 }
 
 // ---- source bytes --------------------------------------------------------
@@ -97,24 +136,24 @@ export interface SourceRow {
 }
 
 export async function dbPutSource(projectId: string, row: SourceRow): Promise<void> {
-  await upsert(
-    "sources",
-    {
-      project_id: projectId,
-      kind: row.kind,
-      filename: row.filename,
-      mime: row.mime,
-      data: row.data,
-      bytes: row.bytes,
-      added_at: row.added_at,
-    },
-    "project_id,kind",
+  await ensureDbSchema();
+  await client().query(
+    `insert into sources (project_id, kind, filename, mime, data, bytes, added_at)
+     values ($1, $2, $3, $4, $5, $6, $7)
+     on conflict (project_id, kind) do update set
+       filename = excluded.filename, mime = excluded.mime, data = excluded.data,
+       bytes = excluded.bytes, added_at = excluded.added_at`,
+    [projectId, row.kind, row.filename, row.mime, row.data, row.bytes, row.added_at],
   );
 }
 
 export async function dbGetSource(projectId: string, kind: string): Promise<SourceRow | null> {
-  const rows = await call<Row[]>(`ms_sources?project_id=${eq(projectId)}&kind=${eq(kind)}&limit=1`);
-  const row = rows?.[0];
+  await ensureDbSchema();
+  const rows = (await client().query(
+    `select kind, filename, mime, data, bytes, added_at from sources where project_id = $1 and kind = $2 limit 1`,
+    [projectId, kind],
+  )) as Row[];
+  const row = rows[0];
   if (!row) return null;
   return {
     kind: String(row.kind),
@@ -127,16 +166,23 @@ export async function dbGetSource(projectId: string, kind: string): Promise<Sour
 }
 
 export async function dbDeleteSources(projectId: string): Promise<void> {
-  await remove("sources", `project_id=${eq(projectId)}`);
+  await ensureDbSchema();
+  await client().query(`delete from sources where project_id = $1`, [projectId]);
 }
 
 // ---- settings ------------------------------------------------------------
 
 export async function dbGetSetting<T>(key: string): Promise<T | null> {
-  const rows = await call<Row[]>(`ms_settings?key=${eq(key)}&limit=1`);
-  return rows?.[0] ? ((rows[0].data as T) ?? null) : null;
+  await ensureDbSchema();
+  const rows = (await client().query(`select data from settings where key = $1 limit 1`, [key])) as Row[];
+  return rows[0] ? ((rows[0].data as T) ?? null) : null;
 }
 
 export async function dbPutSetting(key: string, data: unknown): Promise<void> {
-  await upsert("settings", { key, data, updated_at: new Date().toISOString() }, "key");
+  await ensureDbSchema();
+  await client().query(
+    `insert into settings (key, data, updated_at) values ($1, $2::jsonb, now())
+     on conflict (key) do update set data = excluded.data, updated_at = now()`,
+    [key, JSON.stringify(data)],
+  );
 }
