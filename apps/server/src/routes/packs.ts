@@ -5,6 +5,7 @@ import { extractZip, findPackRoot, importPack, listPacks, loadPack, PackError, r
 import type { Router } from "../http.js";
 import { HttpError } from "../http.js";
 import { config } from "../config.js";
+import { listProjects } from "../store.js";
 import { mirrorPack } from "../pack-sync.js";
 
 export function registerPackRoutes(router: Router): void {
@@ -19,6 +20,22 @@ export function registerPackRoutes(router: Router): void {
     const pack = await loadPack(path.join(config.packsDir, params.id ?? ""));
     const { dir, ...rest } = pack;
     send(200, rest);
+  });
+
+  /**
+   * Remove a pack. Refused while a project still renders with it, so a delete
+   * can never leave a project pointing at a stage that is gone.
+   */
+  router.delete("/api/packs/:id", async ({ params, send }) => {
+    const id = params.id ?? "";
+    if (!id) throw new HttpError(400, "معرّف الحزمة مطلوب");
+    const projects = await listProjects();
+    const used = projects.filter((project) => project.packId === id);
+    if (used.length > 0) {
+      throw new HttpError(409, `الحزمة مستخدمة في ${used.length} مشروع — غيّر حزمتها أولاً`);
+    }
+    await fs.rm(path.join(config.packsDir, id), { recursive: true, force: true });
+    send(200, { deleted: true });
   });
 
   /** A pack file the browser needs (font, constants, sfx) for rendering. */

@@ -2100,9 +2100,10 @@ var config = {
 var projectsDir = () => path6.join(config.dataDir, "projects");
 var settingsFile = () => path6.join(config.dataDir, "settings.json");
 
-// apps/server/src/pack-sync.ts
-import { promises as fs7 } from "node:fs";
-import path8 from "node:path";
+// apps/server/src/store.ts
+import { promises as fs6 } from "node:fs";
+import path7 from "node:path";
+import { randomUUID } from "node:crypto";
 
 // node_modules/@neondatabase/serverless/index.mjs
 var Ro = Object.create;
@@ -7614,9 +7615,6 @@ async function dbListRenders(projectId) {
 }
 
 // apps/server/src/store.ts
-import { promises as fs6 } from "node:fs";
-import path7 from "node:path";
-import { randomUUID } from "node:crypto";
 var T_PROJECTS = "projects";
 var T_SHEETS = "sheets";
 var T_TRANSCRIPTS = "transcripts";
@@ -7844,6 +7842,8 @@ async function writeSettings(next) {
 }
 
 // apps/server/src/pack-sync.ts
+import { promises as fs7 } from "node:fs";
+import path8 from "node:path";
 var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules"]);
 async function walk(root, relative = "") {
   const dir = path8.join(root, relative);
@@ -7919,6 +7919,17 @@ function registerPackRoutes(router2) {
     const pack = await loadPack(path9.join(config.packsDir, params.id ?? ""));
     const { dir, ...rest } = pack;
     send(200, rest);
+  });
+  router2.delete("/api/packs/:id", async ({ params, send }) => {
+    const id = params.id ?? "";
+    if (!id) throw new HttpError(400, "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u062D\u0632\u0645\u0629 \u0645\u0637\u0644\u0648\u0628");
+    const projects = await listProjects();
+    const used = projects.filter((project) => project.packId === id);
+    if (used.length > 0) {
+      throw new HttpError(409, `\u0627\u0644\u062D\u0632\u0645\u0629 \u0645\u0633\u062A\u062E\u062F\u0645\u0629 \u0641\u064A ${used.length} \u0645\u0634\u0631\u0648\u0639 \u2014 \u063A\u064A\u0651\u0631 \u062D\u0632\u0645\u062A\u0647\u0627 \u0623\u0648\u0644\u0627\u064B`);
+    }
+    await fs8.rm(path9.join(config.packsDir, id), { recursive: true, force: true });
+    send(200, { deleted: true });
   });
   router2.get("/api/packs/:id/file", async ({ params, query, res }) => {
     const relative = query.get("path") ?? "";
