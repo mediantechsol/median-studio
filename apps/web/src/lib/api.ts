@@ -83,6 +83,16 @@ export const api = {
   transcribe: (id: string): Promise<StoredTranscript> =>
     fetch(`/api/projects/${id}/transcribe`, { method: "POST", headers: modelHeaders() }).then((r) => json<StoredTranscript>(r)),
 
+  extractStyle: (
+    id: string,
+    body: { name?: string; measurement: unknown; frames: Array<{ mimeType: string; data: string }> },
+  ): Promise<{ pack: InstalledPack; styleId: string }> =>
+    fetch(`/api/projects/${id}/style/extract`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...modelHeaders() },
+      body: JSON.stringify(body),
+    }).then((r) => json<{ pack: InstalledPack; styleId: string }>(r)),
+
   generateSheet: (id: string): Promise<{ sheet: DirectorSheet; issues: PackIssue[] }> =>
     fetch(`/api/projects/${id}/sheet/generate`, { method: "POST", headers: modelHeaders() }).then((r) =>
       json<{ sheet: DirectorSheet; issues: PackIssue[] }>(r),

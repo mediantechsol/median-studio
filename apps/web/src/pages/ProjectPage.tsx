@@ -4,6 +4,7 @@ import type { DirectorSheet, PackIssue, ProjectMeta } from "@median/schema";
 import type { RenderPlan } from "@median/engine";
 import { api, type StoredTranscript } from "../lib/api.js";
 import { formatBytes, formatDate } from "../lib/format.js";
+import { measureReference } from "../lib/reference-metrics.js";
 import { useI18n } from "../i18n/index.js";
 import { Button, Card, CardHead, Chip, EmptyState, Modal, Notice, Tabs } from "../ui/primitives.js";
 import { RenderPanel } from "./RenderPanel.js";
@@ -222,6 +223,9 @@ function SourceTab({ project, onChanged }: { project: ProjectMeta; onChanged: ()
   const [error, setError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<StoredTranscript | null>(null);
   const hasVoice = project.sources.some((source) => source.kind === "voiceover");
+  const hasReference = project.sources.some((source) => source.kind === "reference");
+  const [extract, setExtract] = useState<{ ratio: number; stage: string } | null>(null);
+  const [extractedStyle, setExtractedStyle] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -246,6 +250,37 @@ function SourceTab({ project, onChanged }: { project: ProjectMeta; onChanged: ()
       );
     } finally {
       setBusy(null);
+    }
+  };
+
+  /**
+   * Stage 1 from the interface: measure the reference here (only a browser can
+   * decode it), then let the studio write the style pack from those numbers.
+   */
+  const runExtract = async (): Promise<void> => {
+    setError(null);
+    setExtractedStyle(null);
+    setExtract({ ratio: 0, stage: "ننزّل المرجع" });
+    try {
+      const response = await fetch(`/api/projects/${project.id}/source/reference`);
+      if (!response.ok) throw new Error("تعذّر تنزيل المرجع من الخادم");
+      const blob = await response.blob();
+      const file = new File([blob], "reference.mp4", { type: blob.type || "video/mp4" });
+      setExtract({ ratio: 0, stage: "نقيس الإطارات" });
+      const measured = await measureReference(file, (ratio) => setExtract({ ratio, stage: "نقيس الإطارات" }));
+      setExtract({ ratio: 1, stage: "نقرأ الستايل من الإطارات" });
+      const result = await api.extractStyle(project.id, {
+        name: `ستايل ${project.name}`,
+        measurement: measured.measurement,
+        frames: measured.frames,
+      });
+      setExtractedStyle(result.pack.name);
+      await onChanged();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setError(message.includes("مفتاح") ? "ما في مفتاح نموذج. افتح الإعدادات ← النماذج وتحقق من مفتاح الخادم." : message);
+    } finally {
+      setExtract(null);
     }
   };
 
@@ -283,6 +318,20 @@ function SourceTab({ project, onChanged }: { project: ProjectMeta; onChanged: ()
             busy={busy === "reference"}
             onFile={(file) => void upload("reference", file)}
           />
+          {hasReference ? (
+            <div className="list-row" style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
+              <div>
+                <div style={{ fontWeight: 600 }}>استخراج الستايل من المرجع</div>
+                <span className="hint">
+                  الكود يقيس القطعات والحركة واللوحة وسطح الأجسام، والنموذج يقرأ النصوص وعائلات الحركة. الناتج ستايل كامل على مسرح الحزمة الحالية.
+                </span>
+              </div>
+              <Button variant="primary" size="sm" icon="spark" onClick={() => void runExtract()} disabled={extract !== null}>
+                {extract ? `${extract.stage} ${Math.round(extract.ratio * 100)}%` : "استخرج الستايل"}
+              </Button>
+            </div>
+          ) : null}
+          {extractedStyle ? <Notice tone="info">حُفظ الستايل «{extractedStyle}» في مكتبة الستايلات.</Notice> : null}
         </div>
       </Card>
 

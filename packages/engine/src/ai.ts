@@ -271,3 +271,93 @@ export function extractPalette(constantsSource: string): string[] {
   const neutrals = new Set(["#ffffff", "#000000", "#fefefe", "#111111"]);
   return [...found].filter((color) => !neutrals.has(color)).slice(0, 12);
 }
+
+/**
+ * Stage 1 of the skill: read a reference film's style.
+ *
+ * The numbers come from code (the browser samples frames and measures cuts,
+ * motion, palette and surface); the model only reads what pixels cannot say —
+ * text behaviour, physics families, sound character. Both are written into the
+ * style file, and the file says which is which.
+ */
+export interface ReferenceMeasurement {
+  durationSec: number;
+  width: number;
+  height: number;
+  cutCount: number;
+  dissolveCount: number;
+  fadeCount: number;
+  staticRatio: number;
+  movingPixelRatio: number;
+  motionEnergy: number;
+  palette: string[];
+  background: string;
+  strong: string;
+  flatRatio: number;
+  specularRatio: number;
+  objectVerdict: "flat" | "gradient-gloss" | "real3d";
+  segments: Array<{ startSec: number; endSec: number }>;
+}
+
+export interface ReferenceFrame {
+  mimeType: string;
+  data: string;
+}
+
+export interface ReferenceStyleRead {
+  liveliness: string;
+  transitions: string;
+  objectCeiling: string;
+  text: string;
+  physics: string[];
+  audio: string;
+  delivery: string;
+}
+
+const REFERENCE_SCHEMA = {
+  type: "object",
+  properties: {
+    liveliness: { type: "string" },
+    transitions: { type: "string" },
+    objectCeiling: { type: "string" },
+    text: { type: "string" },
+    physics: { type: "array", items: { type: "string" } },
+    audio: { type: "string" },
+    delivery: { type: "string" },
+  },
+  required: ["liveliness", "transitions", "objectCeiling", "text", "physics", "audio", "delivery"],
+};
+
+/** One model call over sampled frames plus the code measurements. */
+export async function readReferenceStyle(
+  config: ModelConfig,
+  measurement: ReferenceMeasurement,
+  frames: ReferenceFrame[],
+): Promise<ReferenceStyleRead> {
+  const brief = `قياسات بالكود لهذا المرجع:
+- المدة ${measurement.durationSec.toFixed(2)} ثانية، ${measurement.width}×${measurement.height}.
+- القطعات: ${measurement.cutCount} قطع حاد، ${measurement.dissolveCount} ذوبان، ${measurement.fadeCount} تعتيم.
+- حركة البكسل: ${(measurement.movingPixelRatio * 100).toFixed(1)}% من البكسلات تتغير بين الإطارات، طاقة الحركة ${measurement.motionEnergy.toFixed(2)} من ٢٥٥، ونسبة الإطارات الساكنة ${(measurement.staticRatio * 100).toFixed(0)}%.
+- الخلفية ${measurement.background}، اللون القوي ${measurement.strong}، لوحة ${measurement.palette.slice(0, 6).join(", ")}.
+- السطح: مسطّح ${(measurement.flatRatio * 100).toFixed(0)}%، بريق ${(measurement.specularRatio * 100).toFixed(1)}%، والحكم ${measurement.objectVerdict}.`;
+
+  const parts: GeminiPart[] = [
+    {
+      text: `أنت تقرأ ستايل فيلم مرجعي من إطارات مأخوذة منه ومن قياسات كود. أجب بالعربية فقط.
+اكتب ما تراه في الإطارات نفسها. ممنوع ذكر موضوع الفيلم أو أي نص أو اسم ظاهر فيه؛ القارئ لا يجب أن يعرف عن ماذا كان الفيلم.
+${brief}
+
+املأ:
+- liveliness: هل الخلفية ساكنة أم فيها عناصر حيّة؟ ما نوعها (أقواس/هالات/جزيئات/ضجيج/تدرّج متحرك)، سرعتها، شفافيتها، وهل تستمر عبر القطع. إن كانت ساكنة اكتب «ساكنة» صراحة.
+- transitions: صنّف الانتقالات ومددها ومواضعها بالنسبة لبنية الفيلم.
+- objectCeiling: صنّف الأجسام: مسطّح، أو متدرّج-لامع، أو ثلاثي الأبعاد حقيقي، وأين يظهر كل نوع.
+- text: مقاسات النصوص ووزنها وآلية دخولها وخروجها كما تراها.
+- physics: ثلاث عائلات حركة مختلفة على الأقل، لكل واحدة سلوكها ومداها وارتدادها.
+- audio: ما يوحي به الفيلم صوتياً (كثافة، نبض، فجوات). اكتب «لم يُحلَّل الصوت بالكود» في آخر الجملة.
+- delivery: عدد القطع الحاد مقابل الذوبان، ومدة الثبات الختامي.`,
+    },
+    ...frames.map((frame) => ({ inline_data: { mime_type: frame.mimeType, data: frame.data } })),
+  ];
+  const text = await callGemini(config, parts, REFERENCE_SCHEMA, 0.2);
+  return JSON.parse(text) as ReferenceStyleRead;
+}
