@@ -37,7 +37,12 @@ const SYSTEM = [
   "- الملف IIFE عادي (لا import ولا export ولا require).",
   "- يقرأ القيم من window.STYLE وwindow.BRAND وwindow.SCENE_CFG إن وُجدت، ولا يُثبّت أرقام الستايل يدوياً.",
   "- يبني خطاً زمنياً واحداً بـGSAP: const tl = gsap.timeline({paused:true}).",
-  "- في آخر سطر من الـIIFE، خارج أي شرط أو حدث، يستدعي: window.__finish(<مدة الفيلم بالثواني>). لا تعتمد على DOMContentLoaded أو onload.",
+  "- المسرح لا يوفّر أي دالة جاهزة: الملف نفسه يعرّف العقد في آخره، خارج أي شرط أو حدث:",
+  "    window.__seek = function (t) { tl.time(t, false); };",
+  "    window.__duration = <مدة الفيلم بالثواني>;",
+  "    window.__ready = true;",
+  "    tl.time(0, false);",
+  "- لا تستدعِ window.__finish ولا تفترض وجودها، ولا تعتمد على DOMContentLoaded أو onload.",
   "- لا شبكة: ممنوع fetch أو XMLHttpRequest أو import() أو document.write أو eval.",
   "- لا صوت: الصوت يُخلط خارجياً. اكتب الصورة فقط.",
   "- كل مشهد في الورقة له كتلة واضحة تبدأ وتنتهي عند توقيته (startSec/endSec)؛ النص الظاهر يظهر بكلمة كلمة بتوقيت الكلمات إن وُجد.",
@@ -51,7 +56,14 @@ const SYSTEM = [
 export function validateSceneCode(code: string): { ok: boolean; issues: string[] } {
   const issues: string[] = [];
   if (!code.trim()) issues.push("الكود فارغ");
-  if (!/window\.__finish\s*\(/.test(code)) issues.push("لا يستدعي window.__finish");
+  for (const [name, pattern] of [
+    ["window.__seek", /window\.__seek\s*=/],
+    ["window.__duration", /window\.__duration\s*=/],
+    ["window.__ready", /window\.__ready\s*=\s*true/],
+  ] as Array<[string, RegExp]>) {
+    if (!pattern.test(code)) issues.push(`لا يعرّف ${name}`);
+  }
+  if (/window\.__finish\s*\(/.test(code)) issues.push("يستدعي window.__finish وهي غير موجودة على المسرح");
   for (const banned of ["fetch(", "XMLHttpRequest", "import(", "document.write", "eval("]) {
     if (code.includes(banned)) issues.push(`يستخدم ${banned} وهو ممنوع`);
   }
@@ -68,7 +80,7 @@ export function validateSceneCode(code: string): { ok: boolean; issues: string[]
 }
 
 function durationFromCode(code: string): number {
-  const matches = [...code.matchAll(/window\.__finish\s*\(\s*([0-9.]+)\s*\)/g)];
+  const matches = [...code.matchAll(/window\.__duration\s*=\s*([0-9.]+)/g)];
   const last = matches.at(-1);
   const value = last ? Number(last[1]) : 0;
   return Number.isFinite(value) && value > 0 ? value : 0;

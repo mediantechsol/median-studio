@@ -76,14 +76,21 @@ try {
   // missing call costs a diagnostic line, not the whole render.
   const state = await page.evaluate(() => ({
     hasTimeline: typeof window.__tl === "object" && window.__tl !== null,
-    hasFinish: typeof window.__finish === "function",
+    hasSeek: typeof window.__seek === "function",
     scenes: ["scene1", "scene2", "scene3", "scene4", "scene5", "scene6", "scene7"].map(
       (id) => (document.getElementById(id)?.childElementCount ?? -1),
     ),
   }));
   console.error("stage never signalled ready:", JSON.stringify(state));
-  if (state.hasTimeline && state.hasFinish) {
-    await page.evaluate((d) => window.__finish(d), durationSec || 1);
+  if (state.hasTimeline) {
+    // The scene file built a timeline but never exposed the seek contract.
+    await page.evaluate((d) => {
+      const tl = window.__tl;
+      window.__seek = (t) => tl.time(t, false);
+      window.__duration = d;
+      window.__ready = true;
+      tl.time(0, false);
+    }, durationSec || 1);
   } else {
     throw error;
   }
