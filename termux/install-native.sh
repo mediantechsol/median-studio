@@ -17,18 +17,16 @@ say() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 termux-wake-lock 2>/dev/null || echo "تنبيه: تعذّر أخذ wake-lock — لا تُغلق الشاشة أثناء الرندر."
 
 say "٠/٣ فحص الشبكة"
-dns_broken=0
-if command -v getent >/dev/null 2>&1; then
-  getent hosts github.com >/dev/null 2>&1 || dns_broken=1
-elif command -v ping >/dev/null 2>&1; then
-  ping -c 1 -W 3 github.com >/dev/null 2>&1 || dns_broken=1
+# فحص الشبكة: TCP لا ICMP. بعض الشبكات (وVPN) تمنع ping وتسمح بالاتصال
+# العادي، فكان الفحص القديم يمنع تثبيتاً سليماً. curl موجود أصلاً في Termux
+# لأنه اعتمادية termux-tools، ولو غاب نتخطى الفحص بدل أن نمنع كل شيء.
+net_ok=1
+if command -v curl >/dev/null 2>&1; then
+  curl -fsS -m 12 -o /dev/null https://github.com/ >/dev/null 2>&1 || net_ok=0
 fi
-# إن فشل الاستعلام، نكتب خوادم أسماء عامة بدل الاكتفاء بالشرح: أغلب أجهزة
-# Termux تحمل 8.8.8.8 وحدها في resolv.conf، وبعض الشبكات تحجبها.
-if [ "$dns_broken" = "1" ]; then
+# الإصلاح تلقائي: خوادم أندرويد أولاً، ثم عامة.
+if [ "$net_ok" = "0" ]; then
   {
-    # أولاً خوادم أندرويد نفسها (هي ما يستخدمه المتصفح الذي يعمل عنده)،
-    # ثم خوادم عامة. بعض الشبكات تحجب العام وتسمح بخوادمها فقط.
     for prop in net.dns1 net.dns2 net.dns3 net.dns4; do
       value=$(getprop "$prop" 2>/dev/null | tr -d ' ')
       [ -n "$value" ] && echo "nameserver $value"
@@ -36,17 +34,20 @@ if [ "$dns_broken" = "1" ]; then
     echo "nameserver 1.1.1.1"
     echo "nameserver 8.8.8.8"
   } > "$PREFIX/etc/resolv.conf" 2>/dev/null || true
-  if command -v getent >/dev/null 2>&1 && getent hosts github.com >/dev/null 2>&1; then
-    dns_broken=0
-    echo "الشبكة: كُتبت خوادم أسماء عامة في resolv.conf — الاتصال يعمل الآن."
+  if command -v curl >/dev/null 2>&1 && curl -fsS -m 12 -o /dev/null https://github.com/ >/dev/null 2>&1; then
+    net_ok=1
+    echo "الشبكة: أُصلحت خوادم الأسماء — الاتصال يعمل الآن."
   fi
 fi
-if [ "$dns_broken" = "1" ]; then
+if [ "$net_ok" = "0" ]; then
   cat >&2 <<'DNS_ERR'
-تعذّر الوصول إلى github.com: الشبكة لا تحلّ الأسماء (DNS).
-  echo "nameserver 8.8.8.8" > $PREFIX/etc/resolv.conf
-  echo "nameserver 1.1.1.1" >> $PREFIX/etc/resolv.conf
-ثم أعد المحاولة.
+تعذّر الوصول إلى github.com عبر HTTPS بعد إصلاح خوادم الأسماء.
+
+هذا ليس DNS فقط في الغالب: الشبكة تمنع الاتصال نفسه. جرّب:
+  ١. بدّل الشبكة أو VPN، ثم أعد المحاولة.
+  ٢. تأكد أن المتصفح يفتح github.com على نفس الجهاز.
+  ٣. لو عمل المتصفح ولم يعمل هذا، أرسل لي ناتج:
+       curl -v -m 12 https://github.com/
 DNS_ERR
   exit 1
 fi
