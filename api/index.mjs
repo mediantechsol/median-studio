@@ -151,8 +151,8 @@ var PACK_FORMAT_VERSION = 1;
 var HEX = /^#[0-9a-fA-F]{6}$/;
 function validateManifest(manifest, exists2) {
   const issues = [];
-  const need = (code, message, path14) => {
-    issues.push(path14 === void 0 ? { code, message } : { code, message, path: path14 });
+  const need = (code, message, path15) => {
+    issues.push(path15 === void 0 ? { code, message } : { code, message, path: path15 });
   };
   if (manifest.formatVersion !== 1) need("pack.format", "unsupported pack format version");
   if (!manifest.id.trim()) need("pack.id", "pack id is empty");
@@ -171,9 +171,9 @@ function validateManifest(manifest, exists2) {
     );
   }
   if (manifest.engine.motionLibPath) required.push(["engine.motionLibPath", manifest.engine.motionLibPath]);
-  for (const [field, path14] of required) {
-    if (!path14) need("pack.missing-field", `${field} is required`, field);
-    else if (!exists2(path14)) need("pack.missing-file", `${field} points at a missing file`, path14);
+  for (const [field, path15] of required) {
+    if (!path15) need("pack.missing-field", `${field} is required`, field);
+    else if (!exists2(path15)) need("pack.missing-file", `${field} points at a missing file`, path15);
   }
   for (const font of manifest.fonts) {
     if (!exists2(font)) need("pack.missing-file", "font file is missing", font);
@@ -678,6 +678,46 @@ function extractPalette(constantsSource) {
   for (const match of constantsSource.matchAll(/#[0-9a-fA-F]{6}\b/g)) found.add(match[0].toLowerCase());
   const neutrals = /* @__PURE__ */ new Set(["#ffffff", "#000000", "#fefefe", "#111111"]);
   return [...found].filter((color) => !neutrals.has(color)).slice(0, 12);
+}
+var REFERENCE_SCHEMA = {
+  type: "object",
+  properties: {
+    liveliness: { type: "string" },
+    transitions: { type: "string" },
+    objectCeiling: { type: "string" },
+    text: { type: "string" },
+    physics: { type: "array", items: { type: "string" } },
+    audio: { type: "string" },
+    delivery: { type: "string" }
+  },
+  required: ["liveliness", "transitions", "objectCeiling", "text", "physics", "audio", "delivery"]
+};
+async function readReferenceStyle(config2, measurement, frames) {
+  const brief = `\u0642\u064A\u0627\u0633\u0627\u062A \u0628\u0627\u0644\u0643\u0648\u062F \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0631\u062C\u0639:
+- \u0627\u0644\u0645\u062F\u0629 ${measurement.durationSec.toFixed(2)} \u062B\u0627\u0646\u064A\u0629\u060C ${measurement.width}\xD7${measurement.height}.
+- \u0627\u0644\u0642\u0637\u0639\u0627\u062A: ${measurement.cutCount} \u0642\u0637\u0639 \u062D\u0627\u062F\u060C ${measurement.dissolveCount} \u0630\u0648\u0628\u0627\u0646\u060C ${measurement.fadeCount} \u062A\u0639\u062A\u064A\u0645.
+- \u062D\u0631\u0643\u0629 \u0627\u0644\u0628\u0643\u0633\u0644: ${(measurement.movingPixelRatio * 100).toFixed(1)}% \u0645\u0646 \u0627\u0644\u0628\u0643\u0633\u0644\u0627\u062A \u062A\u062A\u063A\u064A\u0631 \u0628\u064A\u0646 \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062A\u060C \u0637\u0627\u0642\u0629 \u0627\u0644\u062D\u0631\u0643\u0629 ${measurement.motionEnergy.toFixed(2)} \u0645\u0646 \u0662\u0665\u0665\u060C \u0648\u0646\u0633\u0628\u0629 \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062A \u0627\u0644\u0633\u0627\u0643\u0646\u0629 ${(measurement.staticRatio * 100).toFixed(0)}%.
+- \u0627\u0644\u062E\u0644\u0641\u064A\u0629 ${measurement.background}\u060C \u0627\u0644\u0644\u0648\u0646 \u0627\u0644\u0642\u0648\u064A ${measurement.strong}\u060C \u0644\u0648\u062D\u0629 ${measurement.palette.slice(0, 6).join(", ")}.
+- \u0627\u0644\u0633\u0637\u062D: \u0645\u0633\u0637\u0651\u062D ${(measurement.flatRatio * 100).toFixed(0)}%\u060C \u0628\u0631\u064A\u0642 ${(measurement.specularRatio * 100).toFixed(1)}%\u060C \u0648\u0627\u0644\u062D\u0643\u0645 ${measurement.objectVerdict}.`;
+  const parts = [
+    {
+      text: `\u0623\u0646\u062A \u062A\u0642\u0631\u0623 \u0633\u062A\u0627\u064A\u0644 \u0641\u064A\u0644\u0645 \u0645\u0631\u062C\u0639\u064A \u0645\u0646 \u0625\u0637\u0627\u0631\u0627\u062A \u0645\u0623\u062E\u0648\u0630\u0629 \u0645\u0646\u0647 \u0648\u0645\u0646 \u0642\u064A\u0627\u0633\u0627\u062A \u0643\u0648\u062F. \u0623\u062C\u0628 \u0628\u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0641\u0642\u0637.
+\u0627\u0643\u062A\u0628 \u0645\u0627 \u062A\u0631\u0627\u0647 \u0641\u064A \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062A \u0646\u0641\u0633\u0647\u0627. \u0645\u0645\u0646\u0648\u0639 \u0630\u0643\u0631 \u0645\u0648\u0636\u0648\u0639 \u0627\u0644\u0641\u064A\u0644\u0645 \u0623\u0648 \u0623\u064A \u0646\u0635 \u0623\u0648 \u0627\u0633\u0645 \u0638\u0627\u0647\u0631 \u0641\u064A\u0647\u061B \u0627\u0644\u0642\u0627\u0631\u0626 \u0644\u0627 \u064A\u062C\u0628 \u0623\u0646 \u064A\u0639\u0631\u0641 \u0639\u0646 \u0645\u0627\u0630\u0627 \u0643\u0627\u0646 \u0627\u0644\u0641\u064A\u0644\u0645.
+${brief}
+
+\u0627\u0645\u0644\u0623:
+- liveliness: \u0647\u0644 \u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0633\u0627\u0643\u0646\u0629 \u0623\u0645 \u0641\u064A\u0647\u0627 \u0639\u0646\u0627\u0635\u0631 \u062D\u064A\u0651\u0629\u061F \u0645\u0627 \u0646\u0648\u0639\u0647\u0627 (\u0623\u0642\u0648\u0627\u0633/\u0647\u0627\u0644\u0627\u062A/\u062C\u0632\u064A\u0626\u0627\u062A/\u0636\u062C\u064A\u062C/\u062A\u062F\u0631\u0651\u062C \u0645\u062A\u062D\u0631\u0643)\u060C \u0633\u0631\u0639\u062A\u0647\u0627\u060C \u0634\u0641\u0627\u0641\u064A\u062A\u0647\u0627\u060C \u0648\u0647\u0644 \u062A\u0633\u062A\u0645\u0631 \u0639\u0628\u0631 \u0627\u0644\u0642\u0637\u0639. \u0625\u0646 \u0643\u0627\u0646\u062A \u0633\u0627\u0643\u0646\u0629 \u0627\u0643\u062A\u0628 \xAB\u0633\u0627\u0643\u0646\u0629\xBB \u0635\u0631\u0627\u062D\u0629.
+- transitions: \u0635\u0646\u0651\u0641 \u0627\u0644\u0627\u0646\u062A\u0642\u0627\u0644\u0627\u062A \u0648\u0645\u062F\u062F\u0647\u0627 \u0648\u0645\u0648\u0627\u0636\u0639\u0647\u0627 \u0628\u0627\u0644\u0646\u0633\u0628\u0629 \u0644\u0628\u0646\u064A\u0629 \u0627\u0644\u0641\u064A\u0644\u0645.
+- objectCeiling: \u0635\u0646\u0651\u0641 \u0627\u0644\u0623\u062C\u0633\u0627\u0645: \u0645\u0633\u0637\u0651\u062D\u060C \u0623\u0648 \u0645\u062A\u062F\u0631\u0651\u062C-\u0644\u0627\u0645\u0639\u060C \u0623\u0648 \u062B\u0644\u0627\u062B\u064A \u0627\u0644\u0623\u0628\u0639\u0627\u062F \u062D\u0642\u064A\u0642\u064A\u060C \u0648\u0623\u064A\u0646 \u064A\u0638\u0647\u0631 \u0643\u0644 \u0646\u0648\u0639.
+- text: \u0645\u0642\u0627\u0633\u0627\u062A \u0627\u0644\u0646\u0635\u0648\u0635 \u0648\u0648\u0632\u0646\u0647\u0627 \u0648\u0622\u0644\u064A\u0629 \u062F\u062E\u0648\u0644\u0647\u0627 \u0648\u062E\u0631\u0648\u062C\u0647\u0627 \u0643\u0645\u0627 \u062A\u0631\u0627\u0647\u0627.
+- physics: \u062B\u0644\u0627\u062B \u0639\u0627\u0626\u0644\u0627\u062A \u062D\u0631\u0643\u0629 \u0645\u062E\u062A\u0644\u0641\u0629 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644\u060C \u0644\u0643\u0644 \u0648\u0627\u062D\u062F\u0629 \u0633\u0644\u0648\u0643\u0647\u0627 \u0648\u0645\u062F\u0627\u0647\u0627 \u0648\u0627\u0631\u062A\u062F\u0627\u062F\u0647\u0627.
+- audio: \u0645\u0627 \u064A\u0648\u062D\u064A \u0628\u0647 \u0627\u0644\u0641\u064A\u0644\u0645 \u0635\u0648\u062A\u064A\u0627\u064B (\u0643\u062B\u0627\u0641\u0629\u060C \u0646\u0628\u0636\u060C \u0641\u062C\u0648\u0627\u062A). \u0627\u0643\u062A\u0628 \xAB\u0644\u0645 \u064A\u064F\u062D\u0644\u064E\u0651\u0644 \u0627\u0644\u0635\u0648\u062A \u0628\u0627\u0644\u0643\u0648\u062F\xBB \u0641\u064A \u0622\u062E\u0631 \u0627\u0644\u062C\u0645\u0644\u0629.
+- delivery: \u0639\u062F\u062F \u0627\u0644\u0642\u0637\u0639 \u0627\u0644\u062D\u0627\u062F \u0645\u0642\u0627\u0628\u0644 \u0627\u0644\u0630\u0648\u0628\u0627\u0646\u060C \u0648\u0645\u062F\u0629 \u0627\u0644\u062B\u0628\u0627\u062A \u0627\u0644\u062E\u062A\u0627\u0645\u064A.`
+    },
+    ...frames.map((frame) => ({ inline_data: { mime_type: frame.mimeType, data: frame.data } }))
+  ];
+  const text = await callGemini(config2, parts, REFERENCE_SCHEMA, 0.2);
+  return JSON.parse(text);
 }
 
 // packages/engine/src/archive.ts
@@ -7933,11 +7973,11 @@ function registerPackRoutes(router2) {
       fps: Math.round(input.canvas?.fps ?? 30)
     };
     if (canvas.width <= 0 || canvas.height <= 0 || canvas.fps <= 0) throw new HttpError(400, "\u0645\u0642\u0627\u0633 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D");
-    const hex = (value, fallback) => /^#[0-9a-fA-F]{6}$/.test(value ?? "") ? value.toLowerCase() : fallback;
+    const hex2 = (value, fallback) => /^#[0-9a-fA-F]{6}$/.test(value ?? "") ? value.toLowerCase() : fallback;
     const colors = {
-      accent: hex(input.colors?.accent, "#3CA9FF"),
-      paper: hex(input.colors?.paper, "#FFFFFF"),
-      ink: hex(input.colors?.ink, "#0B0F14")
+      accent: hex2(input.colors?.accent, "#3CA9FF"),
+      paper: hex2(input.colors?.paper, "#FFFFFF"),
+      ink: hex2(input.colors?.ink, "#0B0F14")
     };
     const heroPx = Math.min(canvas.width * 0.2, Math.max(canvas.width * 0.04, Math.round(input.heroPx ?? canvas.width * 0.088)));
     const entrySec = Math.min(2, Math.max(0.05, Number(input.entrySec ?? 0.3)));
@@ -8230,7 +8270,7 @@ function registerAiRoutes(router2) {
         {
           id: "gemini",
           name: "Google Gemini",
-          models: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"],
+          models: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.8-flash"],
           tasks: ["transcribe", "sheet"],
           keyEnv: "GEMINI_API_KEY",
           keyConfigured: Boolean(process.env.GEMINI_API_KEY),
@@ -8390,6 +8430,173 @@ window.__seek=function(){};window.__duration=1;window.__ready=true;})();`);
   });
 }
 
+// apps/server/src/routes/style.ts
+import path13 from "node:path";
+import { promises as fs11 } from "node:fs";
+import { randomUUID as randomUUID4 } from "node:crypto";
+var VERDICT_AR = {
+  flat: "\u0645\u0633\u0637\u0651\u062D",
+  "gradient-gloss": "\u0645\u062A\u062F\u0631\u0651\u062C-\u0644\u0627\u0645\u0639",
+  real3d: "\u062B\u0644\u0627\u062B\u064A \u0627\u0644\u0623\u0628\u0639\u0627\u062F \u062D\u0642\u064A\u0642\u064A"
+};
+function hex(value, fallback) {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : fallback;
+}
+function num(value, fallback = 0) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+function styleFile(name, m, read) {
+  const segments = m.segments.length > 0 ? m.segments : [{ startSec: 0, endSec: m.durationSec }];
+  const rows = segments.map((segment, index) => {
+    const next = segments[index + 1];
+    const delivery = next ? next.startSec - segment.endSec > 0.02 ? "\u0630\u0648\u0628\u0627\u0646" : "\u0642\u0637\u0639 \u062D\u0627\u062F" : "\u062B\u0628\u0627\u062A \u062E\u062A\u0627\u0645\u064A";
+    const duration = Math.max(0, segment.endSec - segment.startSec);
+    return `| ${index + 1} | ${segment.startSec.toFixed(2)}\u2013${segment.endSec.toFixed(2)} | ${duration.toFixed(2)} | ${m.background} | ${delivery} |`;
+  }).join("\n");
+  return `# \u0633\u062A\u0627\u064A\u0644 ${name}
+
+> \u0645\u0642\u0627\u0633 \u0628\u0627\u0644\u0643\u0648\u062F \u0645\u0646 \u0641\u064A\u0644\u0645 \u0645\u0631\u062C\u0639\u064A\u060C \u062B\u0645 \u0642\u0631\u0623\u0647 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0641\u064A\u0645\u0627 \u0644\u0627 \u064A\u064F\u0642\u0627\u0633. \u0643\u0644 \u0631\u0642\u0645 \u0647\u0646\u0627 \u0645\u0642\u0627\u0633\u061B \u0643\u0644 \u0648\u0635\u0641 \u0647\u0646\u0627 \u0645\u0642\u0631\u0648\u0621 \u0645\u0646 \u0625\u0637\u0627\u0631\u0627\u062A.
+
+## \u0661. \u0627\u0644\u062E\u0631\u064A\u0637\u0629 \u0627\u0644\u0632\u0645\u0646\u064A\u0629
+| # | \u0627\u0644\u0632\u0645\u0646 (\u062B) | \u0627\u0644\u0645\u062F\u0629 (\u062B) | \u0627\u0644\u062E\u0644\u0641\u064A\u0629 | \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0644\u0644\u062A\u0627\u0644\u064A |
+| :-- | :-- | :-- | :-- | :-- |
+${rows}
+
+## \u0662. \u0627\u0644\u0648\u0631\u0642 \u0648\u0627\u0644\u0634\u0628\u0643\u0629
+- \u062E\u0644\u0641\u064A\u0629 \u0627\u0644\u0645\u0631\u062C\u0639: ${m.background} (\u0627\u0644\u0623\u0643\u062B\u0631 \u0645\u0633\u0627\u062D\u0629\u064B \u0641\u064A \u0627\u0644\u0625\u0637\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u0642\u0627\u0633\u0629).
+- \u0627\u0644\u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0642\u0627\u0633\u0629: ${m.palette.slice(0, 6).join(" \xB7 ")}.
+- \u0646\u0633\u0628\u0629 \u0627\u0644\u0633\u0637\u062D \u0627\u0644\u0645\u0633\u0637\u0651\u062D: ${(m.flatRatio * 100).toFixed(0)}% \u0645\u0646 \u0627\u0644\u0628\u0643\u0633\u0644\u0627\u062A \u0628\u0644\u0627 \u0639\u0645\u0642 \u0645\u062D\u0644\u064A.
+- \u0627\u0644\u0645\u0631\u062C\u0639 ${m.width}\xD7${m.height} \u0628\u0645\u062F\u0629 ${m.durationSec.toFixed(2)} \u062B\u0627\u0646\u064A\u0629.
+
+## \u0663. \u0627\u0644\u0646\u0635\u0648\u0635
+${read.text}
+
+## \u0664. \u0639\u0627\u0626\u0644\u0627\u062A \u0627\u0644\u0641\u064A\u0632\u064A\u0627\u0621
+${read.physics.map((family, index) => `${index + 1}. ${family}`).join("\n")}
+
+## \u0665. \u0627\u0644\u0623\u0644\u0648\u0627\u0646
+| \u0627\u0644\u062F\u0648\u0631 | \u0627\u0644\u0643\u0648\u062F | \u0627\u0644\u0645\u0642\u0637\u0639 |
+| :-- | :-- | :-- |
+| \u062E\u0644\u0641\u064A\u0629 | ${m.background} | \u0643\u0644 \u0627\u0644\u0645\u0642\u0627\u0637\u0639 |
+| \u0644\u0648\u0646 \u0642\u0648\u064A \u0648\u0627\u062D\u062F | ${m.strong} | \u0627\u0644\u0645\u0642\u0637\u0639 \u0627\u0644\u0623\u0648\u0644 \u0648\u0645\u0627 \u064A\u0639\u0627\u062F\u0644\u0647 |
+${m.palette.filter((color) => color !== m.background && color !== m.strong).slice(0, 4).map((color) => `| \u0645\u0633\u0627\u0646\u062F | ${color} | \u0645\u062A\u0641\u0631\u0651\u0642 |`).join("\n")}
+
+## \u0666. \u0627\u0644\u0635\u0648\u062A
+${read.audio}
+
+## \u0667. \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0648\u0627\u0644\u0627\u0646\u062A\u0642\u0627\u0644
+- \u0642\u0637\u0639 \u062D\u0627\u062F: ${m.cutCount} \xB7 \u0630\u0648\u0628\u0627\u0646: ${m.dissolveCount} \xB7 \u062A\u0639\u062A\u064A\u0645: ${m.fadeCount}.
+- ${read.delivery}
+- ${read.transitions}
+
+## \u0668. \u0645\u0627 \u0642\u064A\u0633 \u0648\u0645\u0627 \u0642\u064F\u0631\u0626
+- **\u0645\u0642\u0627\u0633 \u0628\u0627\u0644\u0643\u0648\u062F**: \u0639\u062F\u062F \u0627\u0644\u0642\u0637\u0639\u0627\u062A \u0648\u0623\u0646\u0648\u0627\u0639\u0647\u0627\u060C \u0646\u0633\u0628\u0629 \u0627\u0644\u062D\u0631\u0643\u0629 (${(m.movingPixelRatio * 100).toFixed(1)}% \u0645\u0646 \u0627\u0644\u0628\u0643\u0633\u0644\u0627\u062A\u060C \u0637\u0627\u0642\u0629 ${m.motionEnergy.toFixed(2)}/\u0662\u0665\u0665\u060C \u0633\u0643\u0648\u0646 ${(m.staticRatio * 100).toFixed(0)}%)\u060C \u0627\u0644\u0644\u0648\u062D\u0629 \u0648\u0627\u0644\u062E\u0644\u0641\u064A\u0629\u060C \u0633\u0637\u062D \u0627\u0644\u0623\u062C\u0633\u0627\u0645 (${VERDICT_AR[m.objectVerdict] ?? m.objectVerdict}\u060C \u0628\u0631\u064A\u0642 ${(m.specularRatio * 100).toFixed(1)}%).
+- **\u0645\u0642\u0631\u0648\u0621 \u0645\u0646 \u0625\u0637\u0627\u0631\u0627\u062A**: \u0627\u0644\u0646\u0635\u0648\u0635\u060C \u0639\u0627\u0626\u0644\u0627\u062A \u0627\u0644\u0641\u064A\u0632\u064A\u0627\u0621\u060C \u0637\u0627\u0628\u0639 \u0627\u0644\u0635\u0648\u062A\u060C \u0637\u0628\u064A\u0639\u0629 \u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0627\u0644\u062D\u064A\u0651\u0629.
+- **\u063A\u064A\u0631 \u0645\u062D\u0644\u064E\u0651\u0644**: \u0627\u0644\u0635\u0648\u062A \u0644\u0645 \u064A\u064F\u062D\u0644\u064E\u0651\u0644 \u0628\u0627\u0644\u0643\u0648\u062F \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629\u060C \u0641\u0648\u0635\u0641\u0647 \u0642\u0631\u0627\u0621\u0629 \u0644\u0627 \u0642\u064A\u0627\u0633. \u0645\u0648\u0627\u0636\u0639 \u0627\u0644\u0646\u0635\u0648\u0635 \u0648\u0623\u062D\u062C\u0627\u0645\u0647\u0627 \u0628\u0627\u0644\u0628\u0643\u0633\u0644 \u062A\u062D\u062A\u0627\u062C \u0645\u0633\u0631\u062D\u0627\u064B\u061B \u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641 \u064A\u0639\u0637\u064A \u0627\u0644\u0633\u062A\u0627\u064A\u0644 \u0644\u0627 \u0627\u0644\u0648\u0631\u0642\u0629.
+`;
+}
+function registerStyleRoutes(router2) {
+  router2.post("/api/projects/:id/style/extract", async (ctx) => {
+    const { params, send } = ctx;
+    const id = params.id ?? "";
+    const project = await getProject(id);
+    const body = await ctx.body();
+    const raw = body.measurement;
+    if (!raw || typeof raw !== "object") throw new HttpError(400, "\u0644\u0627 \u062A\u0648\u062C\u062F \u0642\u064A\u0627\u0633\u0627\u062A \u2014 \u0634\u063A\u0651\u0644 \u0627\u0644\u062A\u062D\u0644\u064A\u0644 \u0645\u0646 \u0627\u0644\u0648\u0627\u062C\u0647\u0629");
+    const measurement = {
+      durationSec: num(raw.durationSec, 0),
+      width: Math.round(num(raw.width, 1080)),
+      height: Math.round(num(raw.height, 1920)),
+      cutCount: Math.round(num(raw.cutCount, 0)),
+      dissolveCount: Math.round(num(raw.dissolveCount, 0)),
+      fadeCount: Math.round(num(raw.fadeCount, 0)),
+      staticRatio: num(raw.staticRatio, 0),
+      movingPixelRatio: num(raw.movingPixelRatio, 0),
+      motionEnergy: num(raw.motionEnergy, 0),
+      palette: Array.isArray(raw.palette) ? raw.palette.filter((c) => typeof c === "string").slice(0, 8) : [],
+      background: hex(raw.background, "#0b0f14"),
+      strong: hex(raw.strong, "#3ca9ff"),
+      flatRatio: num(raw.flatRatio, 0),
+      specularRatio: num(raw.specularRatio, 0),
+      objectVerdict: raw.objectVerdict === "flat" || raw.objectVerdict === "real3d" ? raw.objectVerdict : "gradient-gloss",
+      segments: Array.isArray(raw.segments) ? raw.segments.filter((s) => Boolean(s) && typeof s.startSec === "number" && typeof s.endSec === "number").slice(0, 40) : []
+    };
+    if (measurement.durationSec <= 0) throw new HttpError(400, "\u0642\u064A\u0627\u0633\u0627\u062A \u0627\u0644\u0645\u0631\u062C\u0639 \u0646\u0627\u0642\u0635\u0629 (\u0627\u0644\u0645\u062F\u0629 \u0635\u0641\u0631)");
+    const frames = (body.frames ?? []).filter((frame) => frame && typeof frame.data === "string").slice(0, 9);
+    if (frames.length === 0) throw new HttpError(400, "\u0644\u0627 \u0625\u0637\u0627\u0631\u0627\u062A \u0645\u0631\u0633\u0644\u0629 \u0645\u0646 \u0627\u0644\u0645\u0631\u062C\u0639");
+    const apiKey = String(ctx.req.headers["x-model-key"] ?? "").trim() || process.env.GEMINI_API_KEY || "";
+    if (!apiKey) throw new HttpError(412, "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0641\u062A\u0627\u062D \u0646\u0645\u0648\u0630\u062C. \u0623\u0636\u0650\u0641\u0647 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u2190 \u0627\u0644\u0646\u0645\u0627\u0630\u062C.");
+    const model = String(ctx.req.headers["x-model-name"] ?? "").trim() || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+    let read;
+    try {
+      read = await readReferenceStyle({ apiKey, model }, measurement, frames);
+    } catch (error) {
+      if (error instanceof ModelError) throw new HttpError(502, `\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0633\u062A\u0627\u064A\u0644: ${error.message}`);
+      throw error;
+    }
+    const baseId = body.basePackId?.trim() || project.packId;
+    const baseDir = path13.join(config.packsDir, baseId);
+    const base = await loadPack(baseDir).catch(() => {
+      throw new HttpError(409, `\u0627\u0644\u062D\u0632\u0645\u0629 \u0627\u0644\u0623\u0633\u0627\u0633 ${baseId} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u2014 \u0627\u0633\u062A\u0648\u0631\u062F \u062D\u0632\u0645\u0629 \u0623\u0648\u0644\u0627\u064B`);
+    });
+    const styleId = `ref-${randomUUID4().slice(0, 8)}`;
+    const dir = path13.join(config.packsDir, styleId);
+    await fs11.cp(baseDir, dir, { recursive: true });
+    await fs11.mkdir(path13.join(dir, "styles"), { recursive: true });
+    const name = (body.name ?? "").trim() || `\u0633\u062A\u0627\u064A\u0644 \u0645\u0646 \u0645\u0631\u062C\u0639 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`;
+    const specPath = `styles/${styleId}.md`;
+    const constantsPath = `styles/${styleId}.constants.js`;
+    await fs11.writeFile(path13.join(dir, specPath), styleFile(name, measurement, read));
+    const heroPx = Math.round(Math.min(measurement.width * 0.2, Math.max(measurement.width * 0.04, measurement.width * 0.088)));
+    const entrySec = Math.min(2, Math.max(0.05, measurement.segments.length > 0 ? 0.3 : 0.3));
+    const constants = `// Generated by Median Studio \u2014 measured from a reference film.
+window.STYLE = {
+  styleName: ${JSON.stringify(name)},
+  palette: {
+    accent: ${JSON.stringify(measurement.strong)},
+    paper: ${JSON.stringify(measurement.background)},
+    ink: ${JSON.stringify(measurement.palette[0] ?? "#ffffff")},
+  },
+  heroPx: ${heroPx},
+  entrySecMin: ${entrySec},
+  cutRatio: ${JSON.stringify({
+      hard: measurement.cutCount,
+      dissolve: measurement.dissolveCount,
+      fade: measurement.fadeCount
+    })},
+  motion: ${JSON.stringify({
+      movingPixelRatio: Number(measurement.movingPixelRatio.toFixed(3)),
+      energy: Number(measurement.motionEnergy.toFixed(2)),
+      staticRatio: Number(measurement.staticRatio.toFixed(3))
+    })},
+  objectCeiling: ${JSON.stringify(measurement.objectVerdict)},
+};
+`;
+    await fs11.writeFile(path13.join(dir, constantsPath), constants);
+    const manifest = {
+      ...JSON.parse(await fs11.readFile(path13.join(baseDir, "pack.json"), "utf8")),
+      formatVersion: 1,
+      id: styleId,
+      name,
+      version: "1.0.0",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      style: { name: styleId, specPath, constantsPath },
+      canvas: {
+        width: measurement.width,
+        height: measurement.height,
+        fps: base.canvas?.fps ?? 30
+      },
+      notes: `\u0633\u062A\u0627\u064A\u0644 \u0645\u0642\u0627\u0633 \u0645\u0646 \u0645\u0631\u062C\u0639 \u0628\u0635\u0631\u064A \u062F\u0627\u062E\u0644 \u0645\u064A\u062F\u064A\u0627\u0646 \u0633\u062A\u0648\u062F\u064A\u0648\u060C \u0639\u0644\u0649 \u0645\u0633\u0631\u062D \u0627\u0644\u062D\u0632\u0645\u0629 ${baseId}.`
+    };
+    await fs11.writeFile(path13.join(dir, "pack.json"), `${JSON.stringify(manifest, null, 2)}
+`);
+    await mirrorPack(styleId);
+    const pack = await loadPack(dir);
+    const { dir: _dir, ...rest } = pack;
+    send(201, { pack: rest, styleId, read });
+  });
+}
+
 // apps/server/src/demo.ts
 function silentWav(seconds, sampleRate = 8e3) {
   const samples = seconds * sampleRate;
@@ -8495,18 +8702,18 @@ function ensureDemoProject() {
 }
 
 // apps/server/src/packs-boot.ts
-import { promises as fs11 } from "node:fs";
-import path13 from "node:path";
+import { promises as fs12 } from "node:fs";
+import path14 from "node:path";
 async function seedBundledPacks() {
   if (config.packsDir === config.bundledPacksDir) return;
   if (!await exists(config.bundledPacksDir)) return;
-  await fs11.mkdir(config.packsDir, { recursive: true });
-  const entries = await fs11.readdir(config.bundledPacksDir, { withFileTypes: true });
+  await fs12.mkdir(config.packsDir, { recursive: true });
+  const entries = await fs12.readdir(config.bundledPacksDir, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const target = path13.join(config.packsDir, entry.name);
+    const target = path14.join(config.packsDir, entry.name);
     if (await exists(target)) continue;
-    await fs11.cp(path13.join(config.bundledPacksDir, entry.name), target, { recursive: true, dereference: true });
+    await fs12.cp(path14.join(config.bundledPacksDir, entry.name), target, { recursive: true, dereference: true });
   }
 }
 
@@ -8520,6 +8727,7 @@ registerProjectRoutes(router);
 registerSettingsRoutes(router);
 registerAiRoutes(router);
 registerWorkerRoutes(router);
+registerStyleRoutes(router);
 function preReadBody(req) {
   const body = req.body;
   if (body === void 0 || body === null) return void 0;
