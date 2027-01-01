@@ -106,13 +106,32 @@ say "١/٣ حزم Termux (اتصال واحد بالتتابع حتى لا تغ�
 # نفس منطق النسخة الأخرى: اتصال واحد، حد للسرعة، إعادة محاولة.
 printf 'Acquire::Queue-Mode "access";\nAcquire::Retries "5";\nAcquire::http::Pipeline-Depth "0";\nAcquire::http::Dl-Limit "300";\n' > "$PREFIX/etc/apt/apt.conf.d/99serial.conf"
 APT="pkg"
-pkg update -y
-# لا نستبدل node الموجود إن كان حديثاً: nodejs وnodejs-lts يتضاربان في Termux.
+pkg update -y || true
+
+# ترقية كل الحزم قبل أي تثبيت: حزمة bootstrap في Termux تأتي أقدم من
+# nodejs-lts، وnode الجديد يستدعي رموزاً في libc++ لم تُحدَّث بعد، فيفشل
+# الربط: "CANNOT LINK EXECUTABLE node ... __hash_memory".
+echo "== ترقية الحزم القائمة (71 حزمة على نسخة جديدة)"
+pkg upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" || true
+
+# node قد يفشل ربطه قبل الترقية، فلا نُسقط السكربت عند قراءة نسخته.
 node_major=0
-if command -v node >/dev/null 2>&1; then node_major=$(node -v | sed 's/v\([0-9]*\).*/\1/'); fi
-if [ "$node_major" -lt 20 ]; then pkg install -y nodejs-lts; else echo "node $(node -v) موجود — لا نغيّره"; fi
-pkg install -y ffmpeg curl x11-repo
-pkg install -y chromium
+if node -v >/dev/null 2>&1; then
+  node_major=$( (node -v 2>/dev/null || echo v0) | sed 's/v\([0-9]*\).*/\1/' || echo 0 )
+fi
+if [ "$node_major" -lt 20 ]; then pkg install -y nodejs-lts || true; fi
+
+# فحص حقيقي: هل يعمل node فعلاً، لا هل ملفه موجود.
+if ! node -v >/dev/null 2>&1; then
+  echo "node لا يعمل (رموز libc++ ناقصة) — إعادة تثبيت nodejs-lts"
+  pkg reinstall -y nodejs-lts || pkg install -y --reinstall nodejs-lts || true
+  pkg install -y libc++ || true
+fi
+node -v >/dev/null 2>&1 || { echo "NODE_BROKEN: node لا يعمل بعد الترقية وإعادة التثبيت"; exit 5; }
+echo "node $(node -v) جاهز"
+
+pkg install -y ffmpeg curl x11-repo || true
+pkg install -y chromium || { echo "CHROMIUM_INSTALL_FAILED"; exit 6; }
 
 say "٢/٣ تنزيل المشروع (يكمل من حيث توقف)"
 got=0
