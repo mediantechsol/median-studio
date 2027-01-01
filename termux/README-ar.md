@@ -60,6 +60,27 @@ echo "nameserver 1.1.1.1" >> $PREFIX/etc/resolv.conf
 - الترقية فوق نسخة موجودة تعمل فقط لو كانت موقّعة بالمفتاح نفسه. نسخة F-Droid موقّعة بمفتاح مختلف، وسيُرفض التثبيت فوقها («لم يتم تثبيت التطبيق») وتحتاج إزالة أولاً — الإزالة تمسح مجلد Termux الخاص فقط، وليس ملفاتك في الذاكرة المشتركة.
 - الترقية لا تُغيّر سلوك DNS في Termux (المشروع أغلق ذلك كـ«لن يُصلح»)، فالإصلاح يبقى في `resolv.conf` كما يفعل السكربت.
 
+## التحديث (تثبيت من tarball، بلا git)
+
+التثبيت من الأرشيف، فما فيه `.git` و`git pull` ما يشتغل. التحديث:
+
+```
+cd ~/median-studio
+npm run update
+npm run start:local
+```
+
+`npm run update` ينزّل `main` من GitHub ويفكّه فوق التثبيت، ولا يمس `.env` ولا `.data/` (مشاريعك وورقاتك ورندراتك) ولا حزمك التي أنشأتها في `packs/`. ويعمل `npm install` فقط إذا تغيّر ملف الاعتماديات. و`start:local` يبني الواجهة من نفسه إذا تغيّرت مصادرها.
+
+أول مرة فقط، قبل أن يوجد الأمر: نفّذ الأسطر الثلاثة يدوياً:
+
+```
+cd ~/median-studio
+curl -fL -o /tmp/ms.tar.gz https://codeload.github.com/mediantechsol/median-studio/tar.gz/refs/heads/main
+tar -xzf /tmp/ms.tar.gz -C ~/median-studio --strip-components=1
+npm run start:local
+```
+
 ## ما ثبت عملياً على جهاز حقيقي
 
 أول تثبيت ناجح كامل (1 يناير 2027، جهاز arm64، Android 14، Termux v0.118.3 من GitHub):

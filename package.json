@@ -18,7 +18,8 @@
     "start": "npm run start --workspace @median/server",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:api": "esbuild apps/server/src/lambda.ts --bundle --platform=node --target=node22 --format=esm --outfile=api/index.mjs --external:node:* --log-level=warning",
-    "start:local": "node scripts/local-start.mjs"
+    "start:local": "node scripts/local-start.mjs",
+    "update": "node scripts/update.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

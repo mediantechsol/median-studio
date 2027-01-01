@@ -166,6 +166,9 @@ cat <<'DONE'
 تم. للتشغيل:
   cd ~/median-studio && npm run start:local
 
+وللتحديث بعد أي إصدار جديد (بدون git):
+  cd ~/median-studio && npm run update && npm run start:local
+
 ثم من متصفح الجوال: http://localhost:8787
 ملاحظة: خذ wakelock قبل الرندر الطويل:
   termux-wake-lock
