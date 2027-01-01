@@ -1,0 +1,12 @@
+import puppeteer from "puppeteer-core";
+const [id, out] = process.argv.slice(2);
+const browser = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox","--disable-dev-shm-usage","--hide-scrollbars"] });
+const page = await browser.newPage();
+page.on("pageerror", (e) => console.log("PAGEERROR:", e.message));
+await page.setViewport({ width: 430, height: 1400, deviceScaleFactor: 2 });
+await page.goto("http://127.0.0.1:8799/", { waitUntil: "networkidle0", timeout: 60000 });
+await page.evaluate((pid) => { history.pushState({}, "", `/projects/${pid}?tab=render`); window.dispatchEvent(new PopStateEvent("popstate")); }, id);
+await new Promise((r) => setTimeout(r, 4000));
+console.log("body chars:", (await page.evaluate(() => document.body.innerText.length)));
+await page.screenshot({ path: out, fullPage: true });
+await browser.close();

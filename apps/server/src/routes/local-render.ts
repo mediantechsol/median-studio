@@ -18,6 +18,8 @@ import { HttpError } from "../http.js";
 import { config } from "../config.js";
 import { getProject, readSheet, readSource } from "../store.js";
 
+export type RenderPhase = "scenes" | "stage" | "capture" | "encode" | "done";
+
 export interface LocalRender {
   renderId: string;
   projectId: string;
@@ -26,6 +28,10 @@ export interface LocalRender {
   bytes: number | null;
   durationSec: number;
   log: string;
+  /** Where the worker is right now, and how far into that phase. */
+  phase?: RenderPhase;
+  done?: number;
+  total?: number;
   startedAt: string;
   finishedAt: string | null;
 }
@@ -130,9 +136,39 @@ export function registerLocalRenderRoutes(router: Router): void {
     });
 
     let log = "";
+    let pending = "";
+    let lastWrite = 0;
+    // One writer at a time: a progress line and the exit handler both rewrite
+    // the same row, and read-modify-write races would drop the final status.
+    let writing: Promise<void> = Promise.resolve();
+    const save = (patch: Partial<LocalRender>): void => {
+      writing = writing.then(() => patchRender(renderId, patch)).catch(() => undefined);
+    };
+    const onLine = (line: string): void => {
+      if (!line.startsWith("PROGRESS ")) {
+        log += `${line}\n`;
+        if (log.length > 40_000) log = log.slice(-40_000);
+        return;
+      }
+      try {
+        const update = JSON.parse(line.slice("PROGRESS ".length)) as { phase?: RenderPhase; done?: number; total?: number };
+        const now = Date.now();
+        if (now - lastWrite < 1200) return;
+        lastWrite = now;
+        save({
+          phase: update.phase,
+          done: Number(update.done ?? 0),
+          total: Number(update.total ?? 0),
+        });
+      } catch {
+        // A malformed progress line is not worth failing a render over.
+      }
+    };
     const collect = (chunk: Buffer): void => {
-      log += chunk.toString();
-      if (log.length > 40_000) log = log.slice(-40_000);
+      pending += chunk.toString();
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) onLine(line);
     };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
@@ -140,8 +176,11 @@ export function registerLocalRenderRoutes(router: Router): void {
       void (async () => {
         const file = path.join(rendersDir(), `${renderId}.mp4`);
         const stat = await fs.stat(file).catch(() => null);
+        if (pending) onLine(pending);
+        await writing;
         await patchRender(renderId, {
           status: code === 0 && stat ? "ready" : "failed",
+          phase: code === 0 && stat ? "done" : undefined,
           file: stat ? file : null,
           bytes: stat?.size ?? null,
           log: log.slice(-8000),

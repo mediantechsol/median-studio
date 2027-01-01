@@ -50,6 +50,12 @@ const modelHeaders = modelKey
   ? { "x-model-key": modelKey, ...(modelName ? { "x-model-name": modelName } : {}) }
   : {};
 
+/**
+ * Progress the studio can draw. One line per update on stdout; the studio
+ * parses these out of the log and never shows them as log text.
+ */
+const emit = (update) => console.log(`PROGRESS ${JSON.stringify(update)}`);
+
 if (!renderId || !packId || (!providedScenes && !projectId)) {
   console.error("payload missing renderId/packId and either scenesCode or projectId");
   process.exit(2);
@@ -98,6 +104,7 @@ async function buildScenes() {
     if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 20000 * attempt));
   }
   if (!plan) throw new Error(`plan failed: ${planDetail}`);
+  emit({ phase: "scenes", done: 0, total: plan.scenes.length });
   const blocks = [];
   const failed = [];
   for (const item of plan.scenes) {
@@ -137,6 +144,7 @@ async function buildScenes() {
     }
     blocks.push(code);
     console.log("scene", item.index, "written");
+    emit({ phase: "scenes", done: blocks.length, total: plan.scenes.length });
   }
   if (failed.length > 0) throw new Error(`scenes failed: ${failed.join(" ; ")}`);
   const end = payload.durationSec;
@@ -201,6 +209,7 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((resolve) => server.listen(8791, "127.0.0.1", resolve));
 
+emit({ phase: "stage", done: 0, total: 1 });
 const chrome = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const browser = await puppeteer.launch({
   executablePath: chrome,
@@ -250,7 +259,7 @@ for (let i = from; i < last; i += 1) {
   await page.evaluate((t) => window.__seek(t), i / fps);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.screenshot({ path: path.join(framesDir, `f_${String(i).padStart(5, "0")}.png`), clip: { x: 0, y: 0, width, height } });
-  if (i % 120 === 0) console.log("frame", i, "of", last);
+  if (i % 60 === 0) emit({ phase: "capture", done: i - from, total: Math.max(1, last - from) });
 }
 await browser.close();
 server.close();
@@ -297,6 +306,7 @@ async function ensureFfmpeg() {
 
 // On a phone (or any machine running the studio itself) the film belongs in the
 // studio's data folder, not in a repo checkout that will be thrown away.
+emit({ phase: "encode", done: 0, total: 1 });
 const localOut = process.env.RENDER_OUT;
 if (localOut) await fs.mkdir(localOut, { recursive: true });
 const out = localOut ? path.join(localOut, `${renderId}.mp4`) : path.join(outDir, `${renderId}.mp4`);

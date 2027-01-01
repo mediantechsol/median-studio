@@ -6,7 +6,7 @@
  * serverless entry, which expects Vercel's /tmp and a read-only repo.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 
 const root = process.cwd();
@@ -15,6 +15,25 @@ if (existsSync(path.join(root, ".env"))) {
   for (const line of readFileSync(path.join(root, ".env"), "utf8").split("\n")) {
     const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
     if (match && !process.env[match[1]]) process.env[match[1]] = match[2];
+  }
+}
+
+/**
+ * Android suspends the phone and, under memory pressure, can kill the node,
+ * Chrome and ffmpeg processes this server starts. The wakelock is what keeps
+ * the CPU awake for a long render; it is a no-op everywhere else.
+ */
+const hasTool = (name) => spawnSync("sh", ["-c", `command -v ${name}`], { stdio: "ignore" }).status === 0;
+if (hasTool("termux-wake-lock")) {
+  spawnSync("termux-wake-lock", { stdio: "ignore" });
+  console.log("wakelock مفعّل: الرندر يكمل ولو طفيت الشاشة. لا تسحب تيرمكس من قائمة التطبيقات.");
+  const release = () => spawnSync("termux-wake-unlock", { stdio: "ignore" });
+  process.on("exit", release);
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => {
+      release();
+      process.exit(0);
+    });
   }
 }
 

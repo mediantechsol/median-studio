@@ -133,9 +133,8 @@ export const api = {
       json<{ renderId: string; status: string; durationSec: number }>(r),
     ),
 
-  localRenders: (id: string): Promise<{
-    renders: Array<{ renderId: string; status: "running" | "ready" | "failed"; bytes: number | null; durationSec: number; log: string }>;
-  }> => fetch(`/api/projects/${id}/renders-local`).then((r) => json<{ renders: Array<{ renderId: string; status: "running" | "ready" | "failed"; bytes: number | null; durationSec: number; log: string }> }>(r)),
+  localRenders: (id: string): Promise<{ renders: LocalRenderRow[] }> =>
+    fetch(`/api/projects/${id}/renders-local`).then((r) => json<{ renders: LocalRenderRow[] }>(r)),
 
   localRenderUrl: (id: string, renderId: string): string => `/api/projects/${id}/render-file/${renderId}`,
 
@@ -154,6 +153,19 @@ export const api = {
   deletePack: (id: string): Promise<{ deleted: boolean }> =>
     fetch(`/api/packs/${id}`, { method: "DELETE" }).then((r) => json<{ deleted: boolean }>(r)),
 };
+
+export interface LocalRenderRow {
+  renderId: string;
+  status: "running" | "ready" | "failed";
+  bytes: number | null;
+  durationSec: number;
+  log: string;
+  phase?: "scenes" | "stage" | "capture" | "encode" | "done";
+  done?: number;
+  total?: number;
+  startedAt?: string;
+  finishedAt?: string | null;
+}
 
 export interface StoredTranscript {
   transcript: string;

@@ -7,7 +7,50 @@ import { Icon } from "../ui/Icon.js";
 import { drawFrame, type FrameState } from "../render/engine.js";
 import { drawStill, renderReel, type RenderResult } from "../render/recorder.js";
 import { loadPackFont, paletteFromPack, readStyleProfile, tokensFor } from "../render/tokens.js";
-import { formatSeconds } from "../lib/format.js";
+import { formatBytes, formatSeconds } from "../lib/format.js";
+import type { LocalRenderRow } from "../lib/api.js";
+
+/** What the worker is doing, in words he can read while it happens. */
+const PHASE_LABEL: Record<string, string> = {
+  scenes: "كتابة كود المشاهد",
+  stage: "تجهيز المسرح",
+  capture: "التصوير إطاراً بإطار",
+  encode: "دمج الصوت والترميز",
+  done: "تم",
+};
+
+/**
+ * One number for the whole film, weighted by what actually takes the time:
+ * writing the scene code is about as long as drawing the frames, and encoding
+ * is short. A phase without a counter still moves the bar, so it never looks
+ * frozen while the model is thinking.
+ */
+function overallProgress(row: { phase?: string; done?: number; total?: number }): number {
+  const total = row.total ?? 0;
+  const part = total > 0 ? Math.min(1, Math.max(0, (row.done ?? 0) / total)) : 0;
+  switch (row.phase) {
+    case "scenes":
+      return 0.04 + part * 0.46;
+    case "stage":
+      return 0.52;
+    case "capture":
+      return 0.54 + part * 0.36;
+    case "encode":
+      return 0.92;
+    case "done":
+      return 1;
+    default:
+      return 0.02;
+  }
+}
+
+/** "مشهد ٤ من ١٧" — the counter that tells him the job is alive. */
+function phaseCounter(row: { phase?: string; done?: number; total?: number }): string {
+  if (!row.total) return "";
+  if (row.phase === "capture") return `إطار ${row.done ?? 0} من ${row.total}`;
+  if (row.phase === "scenes") return `مشهد ${row.done ?? 0} من ${row.total}`;
+  return "";
+}
 
 interface Props {
   project: ProjectMeta;
@@ -130,8 +173,56 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
     }
   }, [audioUrl, range, state]);
 
-  const [device, setDevice] = useState<{ renderId: string; status: string; bytes: number | null; log: string } | null>(null);
+  const [device, setDevice] = useState<LocalRenderRow | null>(null);
   const [deviceBusy, setDeviceBusy] = useState(false);
+  const [history, setHistory] = useState<LocalRenderRow[]>([]);
+
+  const refreshHistory = useCallback(async (): Promise<void> => {
+    try {
+      const { renders } = await api.localRenders(project.id);
+      setHistory(renders.slice(0, 6));
+    } catch {
+      // History is context, never a reason to fail the panel.
+    }
+  }, [project.id]);
+
+  /**
+   * Follows one render to its end. Also used when the page is opened while a
+   * render is already running — otherwise he has to stare at the screen to
+   * know the job is alive.
+   */
+  const track = useCallback(
+    async (renderId: string, durationSec: number): Promise<void> => {
+      setDevice({ renderId, status: "running", bytes: null, log: "", durationSec });
+      for (let attempt = 0; attempt < 900; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const { renders } = await api.localRenders(project.id);
+        const row = renders.find((entry) => entry.renderId === renderId);
+        if (!row) continue;
+        setDevice(row);
+        if (row.status !== "running") {
+          void refreshHistory();
+          return;
+        }
+      }
+    },
+    [project.id, refreshHistory],
+  );
+
+  const resumed = useRef(false);
+  useEffect(() => {
+    void (async () => {
+      await refreshHistory();
+      if (resumed.current) return;
+      const running = (await api.localRenders(project.id).catch(() => ({ renders: [] as LocalRenderRow[] }))).renders.find(
+        (row) => row.status === "running",
+      );
+      if (running) {
+        resumed.current = true;
+        void track(running.renderId, running.durationSec);
+      }
+    })();
+  }, [project.id, refreshHistory, track]);
 
   /**
    * The same film, rendered by this machine instead of CI: the worker script
@@ -143,15 +234,7 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
     setError(null);
     try {
       const started = await api.renderLocal(project.id);
-      setDevice({ renderId: started.renderId, status: "running", bytes: null, log: "" });
-      for (let attempt = 0; attempt < 240; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-        const { renders } = await api.localRenders(project.id);
-        const row = renders.find((entry) => entry.renderId === started.renderId);
-        if (!row) continue;
-        setDevice({ renderId: row.renderId, status: row.status, bytes: row.bytes, log: row.log });
-        if (row.status !== "running") break;
-      }
+      await track(started.renderId, started.durationSec);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -228,6 +311,35 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
                 </a>
               ) : null}
               {device?.status === "failed" ? <span className="hint">فشل الرندر — افتح السجل في نهاية الصفحة.</span> : null}
+              {(device?.status === "running" ? device : history.find((row) => row.status === "running")) ? (
+                (() => {
+                  const live = device?.status === "running" ? device : (history.find((row) => row.status === "running") as LocalRenderRow);
+                  return (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "var(--s-2)", width: "100%" }}>
+                        <span style={{ fontSize: 13, fontWeight: 600 }}>
+                          {PHASE_LABEL[live.phase ?? ""] ?? "جارٍ التحضير"}
+                          {phaseCounter(live) ? ` · ${phaseCounter(live)}` : ""}
+                        </span>
+                        <span className="ltr" style={{ fontSize: 13, fontWeight: 700 }}>
+                          {Math.round(overallProgress(live) * 100)}%
+                        </span>
+                      </div>
+                      <div style={{ height: 10, background: "var(--ink-100)", borderRadius: 99, overflow: "hidden", width: "100%" }}>
+                        <div
+                          style={{
+                            height: "100%",
+                            width: `${Math.round(overallProgress(live) * 100)}%`,
+                            background: "var(--brand-600)",
+                            transition: "width 600ms ease",
+                          }}
+                        />
+                      </div>
+                      <span className="hint">الرندر يعمل في الخلفية على هذا الجهاز. لا تسحب تيرمكس من قائمة التطبيقات قبل أن ينتهي.</span>
+                    </>
+                  );
+                })()
+              ) : null}
               <span className="hint">يفتح Chrome المحلي و ffmpeg على نفس الجهاز، ويكتب الفيلم في مجلد البيانات. لا يحتاج إنترنت بعد التوليد.</span>
             </div>
 
@@ -278,6 +390,49 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
           </div>
         </div>
       </Card>
+
+      {history.length > 0 ? (
+        <Card>
+          <CardHead
+            title="رندرات هذا المشروع على الجهاز"
+            action={<Chip tone="neutral">{history.length}</Chip>}
+          />
+          <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: "var(--s-2)" }}>
+            {history.map((row) => (
+              <div
+                key={row.renderId}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "var(--s-3)",
+                  padding: "var(--s-2) 0",
+                  borderBottom: "1px solid var(--line)",
+                }}
+              >
+                <span className="ltr" style={{ fontSize: 12, opacity: 0.7 }}>
+                  {row.startedAt ? new Date(row.startedAt).toLocaleString("ar") : row.renderId.slice(0, 8)}
+                </span>
+                <span style={{ fontSize: 13 }}>
+                  {row.status === "ready" ? "جاهز" : row.status === "failed" ? "فشل" : `يعمل · ${PHASE_LABEL[row.phase ?? ""] ?? ""}`}
+                  {row.status === "ready" && row.bytes ? ` · ${formatBytes(row.bytes)}` : ""}
+                </span>
+                {row.status === "ready" ? (
+                  <a className="btn btn-secondary" href={api.localRenderUrl(project.id, row.renderId)} download={`${project.name}.mp4`}>
+                    نزّل
+                  </a>
+                ) : row.status === "running" ? (
+                  <span className="ltr" style={{ fontSize: 12, fontWeight: 700 }}>
+                    {Math.round(overallProgress(row) * 100)}%
+                  </span>
+                ) : (
+                  <span className="hint">افتح السجل</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }
