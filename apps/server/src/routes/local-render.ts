@@ -24,6 +24,8 @@ export interface LocalRender {
   renderId: string;
   projectId: string;
   status: "running" | "ready" | "failed";
+  /** proof = the first few scenes through the same engine; full = the film. */
+  mode?: "proof" | "full";
   file: string | null;
   bytes: number | null;
   durationSec: number;
@@ -80,7 +82,14 @@ export function registerLocalRenderRoutes(router: Router): void {
     const sheet = await readSheet(id);
     const source = await readSource(id, "voiceover");
     if (!source) throw new HttpError(409, "ارفع التعليق الصوتي أولاً");
-    const durationSec = sheet.scenes.at(-1)?.endSec ?? 0;
+
+    // A proof is the same engine on the first few scenes: real generated code,
+    // real Chrome, real ffmpeg — a short film he can judge, not a template.
+    const request = await ctx.body<{ mode?: "proof" | "full"; scenes?: number }>().catch(() => ({}) as { mode?: "proof" | "full"; scenes?: number });
+    const mode = request?.mode === "proof" ? "proof" : "full";
+    const proofScenes = Math.min(Math.max(1, Math.floor(Number(request?.scenes ?? 3)) || 3), Math.max(1, sheet.scenes.length));
+    const scenes = mode === "proof" ? sheet.scenes.slice(0, proofScenes) : sheet.scenes;
+    const durationSec = scenes.at(-1)?.endSec ?? 0;
     if (durationSec <= 0) throw new HttpError(409, "ورقة الإخراج بلا مشاهد");
 
     // The worker asks the studio for the plan and for every scene, and those
@@ -99,6 +108,7 @@ export function registerLocalRenderRoutes(router: Router): void {
     const row: LocalRender = {
       renderId,
       projectId: id,
+      mode,
       status: "running",
       file: null,
       bytes: null,
@@ -113,6 +123,8 @@ export function registerLocalRenderRoutes(router: Router): void {
       renderId,
       projectId: id,
       packId: project.packId,
+      mode,
+      sceneLimit: mode === "proof" ? proofScenes : 0,
       studioOrigin: `http://127.0.0.1:${config.port}`,
       audioUrl: `http://127.0.0.1:${config.port}/api/projects/${id}/source/voiceover`,
       durationSec,

@@ -125,11 +125,18 @@ export function registerWorkerRoutes(router: Router): void {
 
   /** The film's shot list: archetype and asset inventory per scene. */
   router.post("/api/projects/:id/plan", async (ctx) => {
-    const { params, send } = ctx;
+    const { params, body, send } = ctx;
     const id = params.id ?? "";
     const project = await getProject(id);
     const sheet = await readSheet(id);
-    const input = await sceneInput(project, sheet);
+    // A proof renders the first few scenes only, through the same engine.
+    const request = await body<{ limit?: number }>().catch(() => ({ limit: 0 }));
+    const limit = Math.floor(Number(request?.limit ?? 0));
+    const limited =
+      Number.isFinite(limit) && limit > 0 && limit < sheet.scenes.length
+        ? { ...sheet, scenes: sheet.scenes.slice(0, limit) }
+        : sheet;
+    const input = await sceneInput(project, limited);
     const plan = await planScenes(modelConfig(ctx), input);
     send(200, plan);
   });

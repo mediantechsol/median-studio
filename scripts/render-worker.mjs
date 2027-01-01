@@ -37,6 +37,7 @@ const {
   from = 0,
   to = -1,
   durationSec = 0,
+  sceneLimit = 0,
 } = payload;
 
 /**
@@ -89,7 +90,11 @@ async function buildScenes() {
   let plan = null;
   let planDetail = "";
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const planResponse = await fetch(`${origin}/api/projects/${projectId}/plan`, { method: "POST", headers: modelHeaders });
+    const planResponse = await fetch(`${origin}/api/projects/${projectId}/plan`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...modelHeaders },
+      body: JSON.stringify({ limit: Number(sceneLimit) || 0 }),
+    });
     if (planResponse.ok) {
       try {
         plan = await readJson(planResponse, "plan");
@@ -104,6 +109,8 @@ async function buildScenes() {
     if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 20000 * attempt));
   }
   if (!plan) throw new Error(`plan failed: ${planDetail}`);
+  if (Number(sceneLimit) > 0) plan.scenes = plan.scenes.filter((item) => Number(item.index) <= Number(sceneLimit));
+  if (plan.scenes.length === 0) throw new Error("الخطة رجعت بلا مشاهد داخل النطاق المطلوب");
   emit({ phase: "scenes", done: 0, total: plan.scenes.length });
   const blocks = [];
   const failed = [];

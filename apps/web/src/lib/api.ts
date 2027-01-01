@@ -124,11 +124,14 @@ export const api = {
 
   packArchiveUrl: (id: string): string => `/api/packs/${id}/archive`,
 
-  renderLocal: (id: string): Promise<{ renderId: string; status: string; durationSec: number }> =>
+  renderLocal: (
+    id: string,
+    options: { mode?: "proof" | "full"; scenes?: number } = {},
+  ): Promise<{ renderId: string; status: string; durationSec: number }> =>
     fetch(`/api/projects/${id}/render-local`, {
       method: "POST",
       headers: { "content-type": "application/json", ...modelHeaders() },
-      body: "{}",
+      body: JSON.stringify(options),
     }).then((r) =>
       json<{ renderId: string; status: string; durationSec: number }>(r),
     ),
@@ -157,6 +160,7 @@ export const api = {
 export interface LocalRenderRow {
   renderId: string;
   status: "running" | "ready" | "failed";
+  mode?: "proof" | "full";
   bytes: number | null;
   durationSec: number;
   log: string;

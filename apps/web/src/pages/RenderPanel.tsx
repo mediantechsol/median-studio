@@ -60,6 +60,8 @@ interface Props {
 }
 
 const PROOF_SECONDS = 15;
+/** A proof is a short film from the real engine: the first few scenes. */
+const PROOF_SCENES = 3;
 
 export function RenderPanel({ project, sheet: initialSheet, mode }: Props): ReactElement {
   const { t } = useI18n();
@@ -233,7 +235,7 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
     setDeviceBusy(true);
     setError(null);
     try {
-      const started = await api.renderLocal(project.id);
+      const started = await api.renderLocal(project.id, mode === "proof" ? { mode: "proof", scenes: PROOF_SCENES } : { mode: "full" });
       await track(started.renderId, started.durationSec);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -291,19 +293,23 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
           <div style={{ flex: 1, minWidth: 240, display: "flex", flexDirection: "column", gap: "var(--s-3)" }}>
             <p className="hint">
               {mode === "proof"
-                ? "مقطع إثبات قصير بالصوت، يُسجَّل في متصفحك من نفس ورقة الإخراج قبل الالتزام بالكامل."
-                : "الرندر الكامل: نفس المسار، لكل مدة التعليق الصوتي."}
+                ? `إثبات حقيقي من نفس محرك الذكاء: أول ${PROOF_SCENES} مشاهد فقط — كود مولّد فعلاً، Chrome و ffmpeg على هذا الجهاز، فيلم قصير تحكم عليه قبل الالتزام بالكامل.`
+                : "الرندر الكامل: نفس المحرك، لكل مشاهد الورقة وكل مدة التعليق الصوتي."}
             </p>
             <div className="project-meta">
               <span>{sheet.scenes.length} مشهد</span>
               <span className="ltr">{formatSeconds(duration)}</span>
               <span className="ltr">
-                {state?.width}×{state?.height}
+                {project.canvas.width}×{project.canvas.height}
               </span>
             </div>
             <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center", flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
               <Button variant="primary" icon="play" onClick={() => void renderOnDevice()} disabled={deviceBusy || device?.status === "running"}>
-                {device?.status === "running" ? "جارٍ الرندر على هذا الجهاز…" : "ارندر الفيلم على هذا الجهاز (محرك الذكاء)"}
+                {device?.status === "running"
+                  ? "جارٍ الرندر على هذا الجهاز…"
+                  : mode === "proof"
+                    ? `إثبات على الجهاز · ${PROOF_SCENES} مشاهد (محرك الذكاء)`
+                    : "ارندر الفيلم على هذا الجهاز (محرك الذكاء)"}
               </Button>
               {device?.status === "ready" ? (
                 <a className="btn btn-secondary" href={api.localRenderUrl(project.id, device.renderId)} download={`${project.name}.mp4`}>
@@ -363,12 +369,10 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
             ) : (
               <div style={{ display: "flex", gap: "var(--s-2)", flexWrap: "wrap", alignItems: "center" }}>
                 <Button variant="secondary" icon="play" onClick={() => void start()}>
-                  {mode === "proof" ? "معاينة سريعة في المتصفح" : "تسجيل سريع في المتصفح (قالب المعاينة)"}
+                  {mode === "proof" ? "تسجيل سريع في المتصفح (قالب المعاينة)" : "تسجيل سريع في المتصفح (قالب المعاينة)"}
                 </Button>
                 <span className="hint">
-                  {mode === "proof"
-                    ? "المعاينة ترسم بقوالب المتصفح — للاطمئنان على الورقة فقط."
-                    : "هذا الزر لا يشغّل محرك الذكاء: يرسم بقوالب المعاينة الثابتة. الفيلم الحقيقي من زر «ارندر الفيلم على هذا الجهاز»."}
+                  هذا التسجيل يرسم بقوالب المعاينة الثابتة، ما يشغّل محرك الذكاء — للمقارنة السريعة فقط. الفيلم الحقيقي من الزر الأزرق فوق.
                 </span>
                 {downloadUrl && result ? (
                   <a className="btn btn-secondary" href={downloadUrl} download={`${project.name}-${mode}.${result.extension}`}>
@@ -414,6 +418,7 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
                   {row.startedAt ? new Date(row.startedAt).toLocaleString("ar") : row.renderId.slice(0, 8)}
                 </span>
                 <span style={{ fontSize: 13 }}>
+                  {row.mode === "proof" ? "إثبات · " : ""}
                   {row.status === "ready" ? "جاهز" : row.status === "failed" ? "فشل" : `يعمل · ${PHASE_LABEL[row.phase ?? ""] ?? ""}`}
                   {row.status === "ready" && row.bytes ? ` · ${formatBytes(row.bytes)}` : ""}
                 </span>
