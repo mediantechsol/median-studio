@@ -5,7 +5,7 @@
  * repo (so films survive a restart), and starts the standalone server — not the
  * serverless entry, which expects Vercel's /tmp and a read-only repo.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 
@@ -29,8 +29,32 @@ const run = (args) =>
     child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${args.join(" ")} exited ${code}`))));
   });
 
-if (!existsSync(path.join(root, "apps", "web", "dist", "index.html"))) {
-  console.log("building the interface once…");
+/**
+ * The interface is served from a build, so a pull that changes the UI does
+ * nothing until it is rebuilt. Compare the newest source file against the
+ * built page instead of making the reader remember a second command.
+ */
+function newestMtime(target) {
+  let newest = 0;
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else newest = Math.max(newest, statSync(full).mtimeMs);
+    }
+  };
+  if (existsSync(target)) walk(target);
+  return newest;
+}
+
+const distIndex = path.join(root, "apps", "web", "dist", "index.html");
+const sourceNewest = Math.max(
+  newestMtime(path.join(root, "apps", "web", "src")),
+  newestMtime(path.join(root, "apps", "web", "public")),
+  newestMtime(path.join(root, "packages")),
+);
+if (!existsSync(distIndex) || sourceNewest > statSync(distIndex).mtimeMs) {
+  console.log("building the interface…");
   await run(["npm", "run", "build", "--workspace", "@median/web"]);
 }
 
