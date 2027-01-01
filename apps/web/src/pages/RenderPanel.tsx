@@ -211,6 +211,19 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
     [project.id, refreshHistory],
   );
 
+  const cancelRender = useCallback(
+    async (renderId: string): Promise<void> => {
+      try {
+        await api.cancelLocalRender(project.id, renderId);
+      } catch {
+        // The row is reaped by the server either way.
+      }
+      setDevice(null);
+      void refreshHistory();
+    },
+    [project.id, refreshHistory],
+  );
+
   const resumed = useRef(false);
   useEffect(() => {
     void (async () => {
@@ -341,7 +354,12 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
                           }}
                         />
                       </div>
-                      <span className="hint">الرندر يعمل في الخلفية على هذا الجهاز. لا تسحب تيرمكس من قائمة التطبيقات قبل أن ينتهي.</span>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--s-2)", width: "100%" }}>
+                        <span className="hint">الرندر يعمل في الخلفية على هذا الجهاز. لا تسحب تيرمكس من قائمة التطبيقات قبل أن ينتهي.</span>
+                        <Button variant="secondary" size="sm" onClick={() => void cancelRender(live.renderId)}>
+                          إلغاء
+                        </Button>
+                      </div>
                     </>
                   );
                 })()
@@ -427,8 +445,13 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
                     نزّل
                   </a>
                 ) : row.status === "running" ? (
-                  <span className="ltr" style={{ fontSize: 12, fontWeight: 700 }}>
-                    {Math.round(overallProgress(row) * 100)}%
+                  <span style={{ display: "flex", alignItems: "center", gap: "var(--s-2)" }}>
+                    <span className="ltr" style={{ fontSize: 12, fontWeight: 700 }}>
+                      {Math.round(overallProgress(row) * 100)}%
+                    </span>
+                    <Button variant="secondary" size="sm" onClick={() => void cancelRender(row.renderId)}>
+                      إلغاء
+                    </Button>
                   </span>
                 ) : (
                   <span className="hint">افتح السجل</span>

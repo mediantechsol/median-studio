@@ -36,6 +36,8 @@ export interface LocalRender {
   total?: number;
   startedAt: string;
   finishedAt: string | null;
+  /** The worker process. A row is only "running" while this pid exists. */
+  pid?: number;
 }
 
 const rendersDir = (): string => path.join(config.dataDir, "renders");
@@ -62,6 +64,65 @@ async function patchRender(renderId: string, patch: Partial<LocalRender>): Promi
   await writeIndex(next);
 }
 
+/** A worker that is gone cannot be rendering, whatever the row still says. */
+function processAlive(pid?: number): boolean {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const ORPHAN_NOTE = "توقف الرندر: العملية لم تعد تعمل (أُعيد تشغيل الخادم أو أُغلق تيرمكس).";
+
+/**
+ * Workers are children of this server: when it stops, they stop with it, and
+ * a row left at "running" is a ghost that blocks the next render and lies to
+ * the page. On boot nothing can be running, so every running row is orphaned.
+ */
+async function reapOrphans(): Promise<void> {
+  const rows = await readIndex();
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.status !== "running") return row;
+    changed = true;
+    return {
+      ...row,
+      status: "failed" as const,
+      log: `${row.log}\n${ORPHAN_NOTE}`.trim(),
+      finishedAt: new Date().toISOString(),
+    };
+  });
+  if (changed) await writeIndex(next);
+}
+
+/** Rows whose worker died mid-run (killed by Android, crashed) stop lying. */
+async function reapDeadWorkers(): Promise<void> {
+  const rows = await readIndex();
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.status !== "running") return row;
+    if (row.pid) {
+      if (processAlive(row.pid)) return row;
+    } else {
+      // Rows from before the pid was recorded: give a fresh one a moment to
+      // pick its worker up, then treat it as gone.
+      const age = Date.now() - Date.parse(row.startedAt ?? "");
+      if (Number.isFinite(age) && age < 120_000) return row;
+    }
+    changed = true;
+    return {
+      ...row,
+      status: "failed" as const,
+      log: `${row.log}\n${ORPHAN_NOTE}`.trim(),
+      finishedAt: new Date().toISOString(),
+    };
+  });
+  if (changed) await writeIndex(next);
+}
+
 /** The browser the worker drives: whatever Chrome/Chromium this machine has. */
 function chromePath(): string {
   const candidates = [
@@ -75,6 +136,8 @@ function chromePath(): string {
 }
 
 export function registerLocalRenderRoutes(router: Router): void {
+  // Boot is the one moment nothing can be running: clear rows a dead server left.
+  void reapOrphans();
   /** Start a render here, on this device. */
   router.post("/api/projects/:id/render-local", async (ctx) => {
     const id = ctx.params.id ?? "";
@@ -156,6 +219,8 @@ export function registerLocalRenderRoutes(router: Router): void {
     const save = (patch: Partial<LocalRender>): void => {
       writing = writing.then(() => patchRender(renderId, patch)).catch(() => undefined);
     };
+    // Remember the process, so a worker that dies stops looking alive.
+    save({ pid: child.pid });
     const onLine = (line: string): void => {
       if (!line.startsWith("PROGRESS ")) {
         log += `${line}\n`;
@@ -206,8 +271,33 @@ export function registerLocalRenderRoutes(router: Router): void {
 
   /** The films this device has rendered for a project. */
   router.get("/api/projects/:id/renders-local", async ({ params, send }) => {
+    await reapDeadWorkers();
     const rows = (await readIndex()).filter((row) => row.projectId === (params.id ?? ""));
     send(200, { renders: rows });
+  });
+
+  /** Stop a render that is still running, and say why in the row. */
+  router.post("/api/projects/:id/renders-local/:renderId/cancel", async ({ params, send }) => {
+    const rows = await readIndex();
+    const row = rows.find((candidate) => candidate.renderId === (params.renderId ?? ""));
+    if (!row) throw new HttpError(404, "الرندر غير موجود");
+    if (row.status !== "running") {
+      send(200, { canceled: false, status: row.status });
+      return;
+    }
+    if (row.pid) {
+      try {
+        process.kill(row.pid, "SIGTERM");
+      } catch {
+        // Already gone; the row still needs to stop saying running.
+      }
+    }
+    await patchRender(row.renderId, {
+      status: "failed",
+      log: `${row.log}\nأُلغي من الواجهة.`.trim(),
+      finishedAt: new Date().toISOString(),
+    });
+    send(200, { canceled: true, status: "failed" });
   });
 
   /** The MP4 itself, streamed from the data folder. */

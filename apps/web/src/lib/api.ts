@@ -141,6 +141,11 @@ export const api = {
 
   localRenderUrl: (id: string, renderId: string): string => `/api/projects/${id}/render-file/${renderId}`,
 
+  cancelLocalRender: (id: string, renderId: string): Promise<{ canceled: boolean; status: string }> =>
+    fetch(`/api/projects/${id}/renders-local/${renderId}/cancel`, { method: "POST" }).then((r) =>
+      json<{ canceled: boolean; status: string }>(r),
+    ),
+
   extractStyleFromReference: (body: {
     name?: string;
     basePackId?: string;
