@@ -219,8 +219,8 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
               </span>
             </div>
             <div style={{ display: "flex", gap: "var(--s-2)", alignItems: "center", flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: "var(--s-3)" }}>
-              <Button variant="secondary" icon="play" onClick={() => void renderOnDevice()} disabled={deviceBusy || device?.status === "running"}>
-                {device?.status === "running" ? "جارٍ الرندر على هذا الجهاز…" : "ارندر على هذا الجهاز"}
+              <Button variant="primary" icon="play" onClick={() => void renderOnDevice()} disabled={deviceBusy || device?.status === "running"}>
+                {device?.status === "running" ? "جارٍ الرندر على هذا الجهاز…" : "ارندر الفيلم على هذا الجهاز (محرك الذكاء)"}
               </Button>
               {device?.status === "ready" ? (
                 <a className="btn btn-secondary" href={api.localRenderUrl(project.id, device.renderId)} download={`${project.name}.mp4`}>
@@ -249,10 +249,15 @@ export function RenderPanel({ project, sheet: initialSheet, mode }: Props): Reac
                 </Button>
               </div>
             ) : (
-              <div style={{ display: "flex", gap: "var(--s-2)", flexWrap: "wrap" }}>
-                <Button variant="primary" icon="play" onClick={() => void start()}>
-                  {mode === "proof" ? "شغّل الإثبات" : "شغّل الرندر الكامل"}
+              <div style={{ display: "flex", gap: "var(--s-2)", flexWrap: "wrap", alignItems: "center" }}>
+                <Button variant="secondary" icon="play" onClick={() => void start()}>
+                  {mode === "proof" ? "معاينة سريعة في المتصفح" : "تسجيل سريع في المتصفح (قالب المعاينة)"}
                 </Button>
+                <span className="hint">
+                  {mode === "proof"
+                    ? "المعاينة ترسم بقوالب المتصفح — للاطمئنان على الورقة فقط."
+                    : "هذا الزر لا يشغّل محرك الذكاء: يرسم بقوالب المعاينة الثابتة. الفيلم الحقيقي من زر «ارندر الفيلم على هذا الجهاز»."}
+                </span>
                 {downloadUrl && result ? (
                   <a className="btn btn-secondary" href={downloadUrl} download={`${project.name}-${mode}.${result.extension}`}>
                     <Icon name="upload" size={16} />

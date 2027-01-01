@@ -39,6 +39,17 @@ const {
   durationSec = 0,
 } = payload;
 
+/**
+ * The model key for the studio's plan/scene routes. On a device there is no
+ * dispatch payload and no server environment to inherit, so the studio hands
+ * the key down; CI keeps using the repository secret.
+ */
+const modelKey = process.env.MODEL_KEY || process.env.GEMINI_API_KEY || "";
+const modelName = process.env.MODEL_NAME || process.env.GEMINI_MODEL || "";
+const modelHeaders = modelKey
+  ? { "x-model-key": modelKey, ...(modelName ? { "x-model-name": modelName } : {}) }
+  : {};
+
 if (!renderId || !packId || (!providedScenes && !projectId)) {
   console.error("payload missing renderId/packId and either scenesCode or projectId");
   process.exit(2);
@@ -72,7 +83,7 @@ async function buildScenes() {
   let plan = null;
   let planDetail = "";
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const planResponse = await fetch(`${origin}/api/projects/${projectId}/plan`, { method: "POST" });
+    const planResponse = await fetch(`${origin}/api/projects/${projectId}/plan`, { method: "POST", headers: modelHeaders });
     if (planResponse.ok) {
       try {
         plan = await readJson(planResponse, "plan");
@@ -101,7 +112,7 @@ async function buildScenes() {
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       response = await fetch(`${origin}/api/projects/${projectId}/scene`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...modelHeaders },
         body: JSON.stringify({ index: item.index, plan: item, neighbours }),
       });
       if (response.ok) {

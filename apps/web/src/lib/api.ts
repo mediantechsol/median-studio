@@ -125,7 +125,11 @@ export const api = {
   packArchiveUrl: (id: string): string => `/api/packs/${id}/archive`,
 
   renderLocal: (id: string): Promise<{ renderId: string; status: string; durationSec: number }> =>
-    fetch(`/api/projects/${id}/render-local`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
+    fetch(`/api/projects/${id}/render-local`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...modelHeaders() },
+      body: "{}",
+    }).then((r) =>
       json<{ renderId: string; status: string; durationSec: number }>(r),
     ),
 

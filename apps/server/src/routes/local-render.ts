@@ -77,6 +77,18 @@ export function registerLocalRenderRoutes(router: Router): void {
     const durationSec = sheet.scenes.at(-1)?.endSec ?? 0;
     if (durationSec <= 0) throw new HttpError(409, "ورقة الإخراج بلا مشاهد");
 
+    // The worker asks the studio for the plan and for every scene, and those
+    // routes need a model key. The browser holds it in its settings, so it
+    // travels with this request and into the worker's environment — without
+    // this the whole device path dies at the first model call.
+    const headerKey = ctx.req.headers["x-model-key"];
+    const headerModel = ctx.req.headers["x-model-name"];
+    const modelKey = (typeof headerKey === "string" && headerKey.trim()) || process.env.GEMINI_API_KEY || "";
+    const modelName = (typeof headerModel === "string" && headerModel.trim()) || process.env.GEMINI_MODEL || "";
+    if (!modelKey) {
+      throw new HttpError(412, "مفتاح النموذج مطلوب لمسار الجهاز: أضِفه من الإعدادات ← النماذج، أو ضعه في .env باسم GEMINI_API_KEY.");
+    }
+
     const renderId = randomUUID();
     const row: LocalRender = {
       renderId,
@@ -111,6 +123,8 @@ export function registerLocalRenderRoutes(router: Router): void {
         PAYLOAD: JSON.stringify(payload),
         RENDER_OUT: rendersDir(),
         CHROME_PATH: chromePath(),
+        MODEL_KEY: modelKey,
+        MODEL_NAME: modelName,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
